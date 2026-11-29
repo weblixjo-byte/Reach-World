@@ -238,7 +238,7 @@ export default function CardsTable({
                         <div className="space-y-0.5">
                           <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-sky-50 text-sky-800 border border-sky-200/70">
                             <UserCheck className="w-3 h-3 text-[#0A192F]" />
-                            <span>Digital Profile</span>
+                            <span>Bio Profile</span>
                           </div>
                           <div className="text-[11px] text-slate-500 font-mono">
                             /{card.slug}

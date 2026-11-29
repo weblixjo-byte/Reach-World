@@ -122,7 +122,7 @@ const CardSchema = new Schema<ICard>(
     location: {
       type: String,
       trim: true,
-      default: "Amman, Jordan",
+      default: "",
     },
     avatarUrl: {
       type: String,

@@ -6,7 +6,6 @@ import Card, { ILink, CardModeType } from "@/models/Card";
 import { ensureSeedCards } from "@/lib/mock-data";
 import { normalizeRedirectUrl, sanitizeLinkUrl } from "@/lib/url-utils";
 import { requireAuth, ensureDefaultAdmin } from "@/lib/auth";
-import { createDefaultBioLinks } from "@/lib/bio-defaults";
 
 export interface CardListItem {
   _id: string;
@@ -542,6 +541,7 @@ export async function updateCard(cardId: string, data: CardFormData) {
     existing.jobTitle = "";
     existing.department = "";
     existing.headline = "";
+    existing.location = "";
     existing.phone = "";
     existing.email = "";
     existing.mode = data.mode === "redirect" ? "redirect" : "profile";
@@ -662,7 +662,7 @@ export async function resetCard(cardId: string) {
     card.jobTitle = "";
     card.department = "";
     card.headline = "";
-    card.location = "Amman, Jordan";
+    card.location = "";
     card.avatarUrl = "";
     card.themeColor = "#0a192f";
     card.phone = "";
@@ -670,7 +670,7 @@ export async function resetCard(cardId: string) {
     card.mode = "profile";
     card.redirectUrl = "";
     card.isActive = true;
-    card.links = createDefaultBioLinks() as any;
+    card.links = [] as any;
 
     await card.save();
 

@@ -1,6 +1,5 @@
 import { connectToDatabase } from "@/lib/db";
 import Card from "@/models/Card";
-import { createDefaultBioLinks } from "@/lib/bio-defaults";
 
 // In-memory flag to ensure initialization check runs only once during process lifetime
 let isInitialized = false;
@@ -70,7 +69,7 @@ export async function ensureSeedCards(): Promise<void> {
               jobTitle: "",
               department: "",
               headline: "",
-              location: "Amman, Jordan",
+              location: "",
               avatarUrl: "",
               themeColor: "#0a192f",
               phone: "",
@@ -79,7 +78,7 @@ export async function ensureSeedCards(): Promise<void> {
               redirectUrl: "",
               isActive: true,
               views: 0,
-              links: createDefaultBioLinks(),
+              links: [],
             },
           },
         });
