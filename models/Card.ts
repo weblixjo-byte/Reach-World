@@ -1,6 +1,19 @@
 import mongoose, { Schema, Document, Model } from "mongoose";
 
 export type LinkIconType =
+  | "rre_review"
+  | "rre_facebook"
+  | "rre_instagram"
+  | "rre_x"
+  | "rre_youtube"
+  | "rre_linkedin"
+  | "ri_review"
+  | "ri_facebook"
+  | "ri_instagram"
+  | "ri_x"
+  | "ri_youtube"
+  | "ri_linkedin"
+  | "rw_website"
   | "phone"
   | "whatsapp"
   | "email"
@@ -27,6 +40,7 @@ export type CardModeType = "profile" | "redirect";
 export interface ICard extends Document {
   cardNumber: number;
   name: string;
+  country: string;
   slug: string;
   jobTitle: string;
   department: string;
@@ -50,21 +64,10 @@ export interface ICard extends Document {
 const LinkSchema = new Schema<ILink>({
   title: { type: String, required: true, trim: true },
   subtitle: { type: String, trim: true, default: "" },
-  url: { type: String, required: true, trim: true },
+  url: { type: String, trim: true, default: "" },
   icon: {
     type: String,
-    enum: [
-      "phone",
-      "whatsapp",
-      "email",
-      "website",
-      "maps",
-      "linkedin",
-      "instagram",
-      "facebook",
-      "twitter",
-      "custom",
-    ],
+    trim: true,
     default: "website",
   },
   isActive: { type: Boolean, default: true },
@@ -87,6 +90,12 @@ const CardSchema = new Schema<ICard>(
       trim: true,
       index: true,
     },
+    country: {
+      type: String,
+      trim: true,
+      default: "",
+      index: true,
+    },
     slug: {
       type: String,
       required: [true, "Slug is required"],
@@ -103,8 +112,7 @@ const CardSchema = new Schema<ICard>(
     department: {
       type: String,
       trim: true,
-      default: "Reach World",
-      index: true,
+      default: "",
     },
     headline: {
       type: String,

@@ -6,7 +6,7 @@ import {
   MousePointerClick,
   Eye,
   TrendingUp,
-  Download,
+  MapPin,
   ExternalLink,
   Pencil,
   BarChart3,
@@ -19,6 +19,7 @@ import {
 import { CardListItem, AnalyticsSummary } from "@/actions/card-actions";
 import { SocialIcon } from "@/components/icons/SocialIcons";
 import ModernDropdown from "@/components/dashboard/ModernDropdown";
+import { BIO_CHANNEL_DEFS, resolveBioChannels } from "@/lib/bio-defaults";
 
 interface FleetAnalyticsViewProps {
   cards: CardListItem[];
@@ -57,46 +58,44 @@ export default function FleetAnalyticsView({
 
     let totalTaps = 0;
     let totalClicks = 0;
-    let vcardClicks = 0;
+    let reviewClicks = 0;
 
     const channelMap: Record<
       string,
       { name: string; icon: string; clicks: number; targetCount: number }
-    > = {
-      whatsapp: { name: "WhatsApp Chat", icon: "whatsapp", clicks: 0, targetCount: 0 },
-      phone: { name: "Direct Call", icon: "phone", clicks: 0, targetCount: 0 },
-      email: { name: "Email Inquiries", icon: "email", clicks: 0, targetCount: 0 },
-      website: { name: "Official Website", icon: "website", clicks: 0, targetCount: 0 },
-      vcard: { name: "Save Contact (vCard)", icon: "phone", clicks: 0, targetCount: 0 },
-      maps: { name: "Office / Maps", icon: "maps", clicks: 0, targetCount: 0 },
-      linkedin: { name: "LinkedIn", icon: "linkedin", clicks: 0, targetCount: 0 },
-      instagram: { name: "Instagram", icon: "instagram", clicks: 0, targetCount: 0 },
-      facebook: { name: "Facebook", icon: "facebook", clicks: 0, targetCount: 0 },
-      twitter: { name: "Twitter / X", icon: "twitter", clicks: 0, targetCount: 0 },
-    };
+    > = {};
+
+    BIO_CHANNEL_DEFS.forEach((def) => {
+      channelMap[def.icon] = {
+        name: def.title,
+        icon: def.platform,
+        clicks: 0,
+        targetCount: 0,
+      };
+    });
 
     targetCards.forEach((c) => {
       totalTaps += c.views || 0;
-      const vClicks = c.vcardClicks || 0;
-      vcardClicks += vClicks;
-      totalClicks += vClicks;
-      channelMap.vcard.clicks += vClicks;
-      if (vClicks > 0) channelMap.vcard.targetCount++;
 
       (c.links || []).forEach((l) => {
         const clk = l.clicks || 0;
         totalClicks += clk;
-        const iconType = l.icon || "website";
-        if (!channelMap[iconType]) {
-          channelMap[iconType] = {
-            name: l.title || iconType,
-            icon: iconType,
+        if (l.icon === "rre_review" || l.icon === "ri_review") {
+          reviewClicks += clk;
+        }
+        const key = l.icon || "rw_website";
+        if (!channelMap[key]) {
+          channelMap[key] = {
+            name: l.title || key,
+            icon: l.icon || "website",
             clicks: 0,
             targetCount: 0,
           };
         }
-        channelMap[iconType].clicks += clk;
-        channelMap[iconType].targetCount++;
+        channelMap[key].clicks += clk;
+        if (l.isActive !== false) {
+          channelMap[key].targetCount++;
+        }
       });
     });
 
@@ -118,7 +117,7 @@ export default function FleetAnalyticsView({
     return {
       totalTaps,
       totalClicks,
-      vcardClicks,
+      reviewClicks,
       ctr,
       channels,
       topChannel,
@@ -129,8 +128,7 @@ export default function FleetAnalyticsView({
   const topEngagedCards = useMemo(() => {
     return [...cards]
       .map((c) => {
-        const linkClicks = (c.links || []).reduce((acc, l) => acc + (l.clicks || 0), 0);
-        const allClicks = linkClicks + (c.vcardClicks || 0);
+        const allClicks = (c.links || []).reduce((acc, l) => acc + (l.clicks || 0), 0);
         const cardCtr = c.views > 0 ? Math.round((allClicks / c.views) * 100) : 0;
         return {
           ...c,
@@ -149,7 +147,7 @@ export default function FleetAnalyticsView({
         const padded = c.cardNumber < 10 ? `0${c.cardNumber}` : `${c.cardNumber}`;
         return {
           value: c._id,
-          label: `Card #${padded} — ${c.name}`,
+          label: c.country ? `Card #${padded} — ${c.country}` : `Card #${padded}`,
           badge: `${c.views} taps`,
         };
       }),
@@ -180,7 +178,11 @@ export default function FleetAnalyticsView({
 
             <h1 className="text-xl sm:text-2xl font-extrabold text-[#0F172A] tracking-tight pt-1">
               {selectedCard
-                ? `Analytics: ${selectedCard.name}`
+                ? `Analytics: Card #${
+                    selectedCard.cardNumber < 10
+                      ? `0${selectedCard.cardNumber}`
+                      : selectedCard.cardNumber
+                  }${selectedCard.country ? ` (${selectedCard.country})` : ""}`
                 : "Fleet Clicks & Engagement Intelligence"}
             </h1>
           </div>
@@ -225,12 +227,13 @@ export default function FleetAnalyticsView({
               <span className="font-mono font-bold text-xs px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-[#0F172A]">
                 Slot #{selectedCard.cardNumber < 10 ? `0${selectedCard.cardNumber}` : selectedCard.cardNumber}
               </span>
-              <span className="font-semibold text-slate-800">
-                {selectedCard.name}
+              <span className="inline-flex items-center gap-1 font-semibold text-slate-800">
+                <MapPin className="w-3.5 h-3.5 text-slate-500" />
+                {selectedCard.country || "Unassigned"}
               </span>
               <span className="text-slate-400">•</span>
               <span className="text-slate-500">
-                {selectedCard.jobTitle || "Executive"} {selectedCard.department ? `(${selectedCard.department})` : ""}
+                {selectedCard.mode === "redirect" ? "Custom Link" : "Bio Profile"}
               </span>
             </div>
 
@@ -328,7 +331,7 @@ export default function FleetAnalyticsView({
               </h3>
             </div>
             <span className="text-xs font-semibold text-slate-700 bg-slate-100 px-3 py-1 rounded-xl border border-slate-200">
-              {(selectedCard.links || []).length} Active Buttons
+              {resolveBioChannels(selectedCard.links).filter((l) => l.isActive).length} Active Buttons
             </span>
           </div>
 
@@ -344,49 +347,17 @@ export default function FleetAnalyticsView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {/* Save Contact vCard Entry */}
-                <tr className="hover:bg-slate-50/70 transition-colors">
-                  <td className="py-3.5 px-4">
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-xl bg-[#0A192F] flex items-center justify-center p-1.5 shadow-2xs">
-                        <Download className="w-4 h-4 text-white" />
-                      </div>
-                      <div>
-                        <span className="font-semibold text-slate-900 block">Save Contact</span>
-                        <span className="text-[10px] text-slate-500">Direct .vcf Download</span>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="py-3.5 px-4 text-slate-600 font-mono text-[11px]">
-                    Phone Address Book Sync
-                  </td>
-                  <td className="py-3.5 px-4 text-center">
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 border border-slate-200 text-slate-800">
-                      Active
-                    </span>
-                  </td>
-                  <td className="py-3.5 px-4 text-center font-bold text-[#0F172A] font-mono">
-                    {selectedCard.vcardClicks || 0}
-                  </td>
-                  <td className="py-3.5 px-4 text-right font-mono text-slate-600">
-                    {stats.totalClicks > 0
-                      ? `${Math.round(((selectedCard.vcardClicks || 0) / stats.totalClicks) * 100)}%`
-                      : "0%"}
-                  </td>
-                </tr>
-
-                {/* Individual Configured Links */}
-                {(selectedCard.links || []).map((link, idx) => {
+                {resolveBioChannels(selectedCard.links).map((link) => {
                   const share =
                     stats.totalClicks > 0
                       ? Math.round(((link.clicks || 0) / stats.totalClicks) * 100)
                       : 0;
                   return (
-                    <tr key={link._id || idx} className="hover:bg-slate-50/70 transition-colors">
+                    <tr key={link.icon} className="hover:bg-slate-50/70 transition-colors">
                       <td className="py-3.5 px-4">
                         <div className="flex items-center gap-3">
-                          <div className="w-8 h-8 rounded-xl bg-[#0A192F] flex items-center justify-center p-1.5 shadow-2xs">
-                            <SocialIcon type={link.icon} className="w-full h-full" />
+                          <div className="w-8 h-8 rounded-xl bg-[#0A192F] flex items-center justify-center p-1.5 shadow-2xs text-white">
+                            <SocialIcon type={link.platform} className="w-full h-full" />
                           </div>
                           <div>
                             <span className="font-semibold text-slate-900 block">
@@ -460,7 +431,7 @@ export default function FleetAnalyticsView({
                   >
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-3">
-                        <div className="w-9 h-9 rounded-xl bg-[#0A192F] flex items-center justify-center p-2 shadow-2xs">
+                        <div className="w-9 h-9 rounded-xl bg-[#0A192F] text-white flex items-center justify-center p-2 shadow-2xs">
                           <SocialIcon type={channel.icon} className="w-full h-full" />
                         </div>
                         <div>
@@ -545,7 +516,7 @@ export default function FleetAnalyticsView({
               <div className="p-3.5 rounded-xl bg-slate-50/70 border border-slate-200/70 flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
                   <div className="w-2 h-2 rounded-full bg-slate-500" />
-                  <span className="text-xs text-slate-700 font-medium">2. Profile Impression</span>
+                  <span className="text-xs text-slate-700 font-medium">2. Bio Page View</span>
                 </div>
                 <span className="text-xs font-bold text-[#0F172A] font-mono">
                   {stats.totalTaps} ({stats.totalTaps > 0 ? "100%" : "0%"})
@@ -555,7 +526,7 @@ export default function FleetAnalyticsView({
               <div className="p-3.5 rounded-xl bg-slate-50/70 border border-slate-200/70 flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
                   <div className="w-2 h-2 rounded-full bg-slate-700" />
-                  <span className="text-xs text-slate-700 font-medium">3. Contact Action Click</span>
+                  <span className="text-xs text-slate-700 font-medium">3. Total Link Clicks</span>
                 </div>
                 <span className="text-xs font-bold text-[#0F172A] font-mono">
                   {stats.totalClicks} ({stats.ctr}%)
@@ -565,10 +536,10 @@ export default function FleetAnalyticsView({
               <div className="p-3.5 rounded-xl bg-slate-50/70 border border-slate-200/70 flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
                   <div className="w-2 h-2 rounded-full bg-slate-900" />
-                  <span className="text-xs text-slate-700 font-medium">4. Contact Saved (vCard)</span>
+                  <span className="text-xs text-slate-700 font-medium">4. Google Review Clicks</span>
                 </div>
                 <span className="text-xs font-bold text-[#0F172A] font-mono">
-                  {stats.vcardClicks}
+                  {stats.reviewClicks}
                 </span>
               </div>
             </div>
@@ -593,8 +564,8 @@ export default function FleetAnalyticsView({
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-bold text-slate-700 uppercase tracking-wider">
                   <th className="py-3 px-4 w-16">Slot</th>
-                  <th className="py-3 px-4">Cardholder / Assignment</th>
-                  <th className="py-3 px-4">Department</th>
+                  <th className="py-3 px-4">Country</th>
+                  <th className="py-3 px-4">Mode</th>
                   <th className="py-3 px-4 text-center">NFC Taps</th>
                   <th className="py-3 px-4 text-center">Action Clicks</th>
                   <th className="py-3 px-4 text-center">CTR %</th>
@@ -614,10 +585,10 @@ export default function FleetAnalyticsView({
                         #{padded}
                       </td>
                       <td className="py-3.5 px-4 font-semibold text-[#0F172A] group-hover:underline transition-colors">
-                        {c.name}
+                        {c.country || "Unassigned"}
                       </td>
                       <td className="py-3.5 px-4 text-slate-500">
-                        {c.department || "General"}
+                        {c.mode === "redirect" ? "Custom Link" : "Bio Profile"}
                       </td>
                       <td className="py-3.5 px-4 text-center font-mono text-slate-600">
                         {c.views.toLocaleString()}

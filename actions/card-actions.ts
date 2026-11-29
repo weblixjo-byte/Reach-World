@@ -2,15 +2,17 @@
 
 import { revalidatePath } from "next/cache";
 import { connectToDatabase } from "@/lib/db";
-import Card, { ICard, ILink, CardModeType } from "@/models/Card";
+import Card, { ILink, CardModeType } from "@/models/Card";
 import { ensureSeedCards } from "@/lib/mock-data";
 import { normalizeRedirectUrl, sanitizeLinkUrl } from "@/lib/url-utils";
 import { requireAuth, ensureDefaultAdmin } from "@/lib/auth";
+import { createDefaultBioLinks } from "@/lib/bio-defaults";
 
 export interface CardListItem {
   _id: string;
   cardNumber: number;
   name: string;
+  country: string;
   slug: string;
   jobTitle: string;
   department: string;
@@ -36,13 +38,13 @@ export interface GetCardsResponse {
   total: number;
   page: number;
   totalPages: number;
-  departments: string[];
+  countries: string[];
 }
 
 export interface RecentTapActivity {
   cardNumber: number;
+  country: string;
   slug: string;
-  cardName: string;
   mode: CardModeType;
   redirectUrl?: string;
   timestamp: string;
@@ -52,15 +54,14 @@ export interface AnalyticsSummary {
   totalCards: number;
   totalActive: number;
   totalTaps: number;
+  totalClicks: number;
   totalCustomLinks: number;
   totalProfiles: number;
   topPerformer: {
     cardNumber: number;
-    name: string;
-    jobTitle: string;
+    country: string;
     views: number;
     slug: string;
-    avatarUrl: string;
     mode: CardModeType;
   } | null;
   tapThroughRate: number;
@@ -69,7 +70,7 @@ export interface AnalyticsSummary {
 
 export interface DashboardDataResponse {
   cards: CardListItem[];
-  departments: string[];
+  countries: string[];
   analytics: AnalyticsSummary;
 }
 
@@ -83,15 +84,17 @@ export async function getDashboardData(): Promise<DashboardDataResponse> {
     await ensureSeedCards();
     await ensureDefaultAdmin();
 
-    let rawCards = await Card.find()
+    const rawCards = await Card.find()
       .select(
-        "cardNumber name slug jobTitle department headline location avatarUrl themeColor phone email mode redirectUrl isActive views vcardClicks lastTappedAt links updatedAt"
+        "cardNumber name country slug jobTitle department headline location avatarUrl themeColor phone email mode redirectUrl isActive views vcardClicks lastTappedAt links updatedAt"
       )
       .sort({ cardNumber: 1 })
       .lean();
 
     // Auto-generate secure unguessable slug for any card with a sequential numeric slug (except Card #2 if configured as "2" for live QR testing)
-    const numericCards = rawCards.filter((c: any) => (!c.slug || /^\d+$/.test(c.slug)) && !(c.cardNumber === 2 && c.slug === "2"));
+    const numericCards = rawCards.filter(
+      (c: any) => (!c.slug || /^\d+$/.test(c.slug)) && !(c.cardNumber === 2 && c.slug === "2")
+    );
     if (numericCards.length > 0) {
       const chars = "abcdefghjkmnpqrstuvwxyz23456789";
       for (const nc of numericCards) {
@@ -111,16 +114,19 @@ export async function getDashboardData(): Promise<DashboardDataResponse> {
     let totalActive = 0;
     let totalCustomLinks = 0;
     let totalProfiles = 0;
-    const deptSet = new Set<string>();
+    const countrySet = new Set<string>();
 
     const cards: CardListItem[] = rawCards.map((doc: any) => {
+      const num = doc.cardNumber || parseInt(doc.slug, 10) || 1;
+      const padded = num < 10 ? `0${num}` : `${num}`;
       const v = Number(doc.views) || 0;
       totalTaps += v;
       if (doc.isActive) totalActive++;
       if (doc.mode === "redirect") totalCustomLinks++;
       else totalProfiles++;
 
-      if (doc.department) deptSet.add(doc.department);
+      const country = (doc.country || "").trim();
+      if (country) countrySet.add(country);
 
       const links = (doc.links || []).map((l: any) => {
         const c = Number(l.clicks) || 0;
@@ -138,22 +144,23 @@ export async function getDashboardData(): Promise<DashboardDataResponse> {
 
       return {
         _id: doc._id.toString(),
-        cardNumber: doc.cardNumber || parseInt(doc.slug, 10) || 1,
-        name: doc.name,
+        cardNumber: num,
+        name: `Card #${padded}`,
+        country,
         slug: doc.slug,
-        jobTitle: doc.jobTitle || "",
-        department: doc.department || "Reach World",
-        headline: doc.headline || "",
+        jobTitle: "",
+        department: "",
+        headline: "",
         location: doc.location || "",
         avatarUrl: doc.avatarUrl || "",
         themeColor: doc.themeColor || "#0a192f",
-        phone: doc.phone || "",
-        email: doc.email || "",
+        phone: "",
+        email: "",
         mode: doc.mode === "redirect" ? "redirect" : "profile",
         redirectUrl: doc.redirectUrl || "",
         isActive: doc.isActive ?? true,
         views: v,
-        vcardClicks: Number(doc.vcardClicks) || 0,
+        vcardClicks: 0,
         lastTappedAt: doc.lastTappedAt ? new Date(doc.lastTappedAt).toISOString() : undefined,
         linksCount: links.length,
         links,
@@ -170,34 +177,33 @@ export async function getDashboardData(): Promise<DashboardDataResponse> {
       .slice(0, 8);
 
     const tapThroughRate =
-      totalTaps > 0 ? Math.min(100, Number(((totalClicks / totalTaps) * 100).toFixed(1))) : 0;
+      totalTaps > 0 ? Number(((totalClicks / totalTaps) * 100).toFixed(1)) : 0;
 
     return {
       cards,
-      departments: Array.from(deptSet).filter(Boolean),
+      countries: Array.from(countrySet).sort((a, b) => a.localeCompare(b)),
       analytics: {
         totalCards: cards.length || 50,
         totalActive,
         totalTaps,
+        totalClicks,
         totalCustomLinks,
         totalProfiles,
         topPerformer:
           topDoc && topDoc.views > 0
             ? {
                 cardNumber: topDoc.cardNumber,
-                name: topDoc.name,
-                jobTitle: topDoc.jobTitle,
+                country: topDoc.country,
                 views: topDoc.views,
                 slug: topDoc.slug,
-                avatarUrl: topDoc.avatarUrl,
                 mode: topDoc.mode,
               }
             : null,
         tapThroughRate: tapThroughRate || 0,
         recentTaps: recentTapped.map((c) => ({
           cardNumber: c.cardNumber,
+          country: c.country,
           slug: c.slug,
-          cardName: c.name,
           mode: c.mode,
           redirectUrl: c.redirectUrl,
           timestamp: c.lastTappedAt!,
@@ -208,11 +214,12 @@ export async function getDashboardData(): Promise<DashboardDataResponse> {
     console.error("Error in getDashboardData:", error);
     return {
       cards: [],
-      departments: [],
+      countries: [],
       analytics: {
         totalCards: 50,
         totalActive: 0,
         totalTaps: 0,
+        totalClicks: 0,
         totalCustomLinks: 0,
         totalProfiles: 0,
         topPerformer: null,
@@ -230,14 +237,14 @@ export async function getCards({
   page = 1,
   limit = 50,
   search = "",
-  department = "all",
+  country = "all",
   status = "all",
   mode = "all",
 }: {
   page?: number;
   limit?: number;
   search?: string;
-  department?: string;
+  country?: string;
   status?: string;
   mode?: string;
 }): Promise<GetCardsResponse> {
@@ -260,21 +267,20 @@ export async function getCards({
         query.$or = [
           { cardNumber: Number(numMatch) },
           { slug: numMatch },
-          { name: searchRegex },
+          { country: searchRegex },
           { redirectUrl: searchRegex },
         ];
       } else {
         query.$or = [
-          { name: searchRegex },
-          { jobTitle: searchRegex },
-          { department: searchRegex },
+          { slug: searchRegex },
+          { country: searchRegex },
           { redirectUrl: searchRegex },
         ];
       }
     }
 
-    if (department && department !== "all") {
-      query.department = department;
+    if (country && country !== "all") {
+      query.country = country;
     }
 
     if (status === "active") {
@@ -291,57 +297,62 @@ export async function getCards({
 
     const skip = (page - 1) * limit;
 
-    const [rawCards, total, distinctDepts] = await Promise.all([
+    const [rawCards, total, distinctCountries] = await Promise.all([
       Card.find(query)
         .select(
-          "cardNumber name slug jobTitle department headline location avatarUrl themeColor phone email mode redirectUrl isActive views vcardClicks lastTappedAt links updatedAt"
+          "cardNumber name country slug location avatarUrl themeColor mode redirectUrl isActive views lastTappedAt links updatedAt"
         )
         .sort({ cardNumber: 1 })
         .skip(skip)
         .limit(limit)
         .lean(),
       Card.countDocuments(query),
-      Card.distinct("department"),
+      Card.distinct("country"),
     ]);
 
-    const cards: CardListItem[] = rawCards.map((doc: any) => ({
-      _id: doc._id.toString(),
-      cardNumber: doc.cardNumber || parseInt(doc.slug, 10) || 1,
-      name: doc.name,
-      slug: doc.slug,
-      jobTitle: doc.jobTitle || "",
-      department: doc.department || "Reach World",
-      headline: doc.headline || "",
-      location: doc.location || "",
-      avatarUrl: doc.avatarUrl || "",
-      themeColor: doc.themeColor || "#0a192f",
-      phone: doc.phone || "",
-      email: doc.email || "",
-      mode: doc.mode === "redirect" ? "redirect" : "profile",
-      redirectUrl: doc.redirectUrl || "",
-      isActive: doc.isActive ?? true,
-      views: Number(doc.views) || 0,
-      vcardClicks: Number(doc.vcardClicks) || 0,
-      lastTappedAt: doc.lastTappedAt ? new Date(doc.lastTappedAt).toISOString() : undefined,
-      linksCount: Array.isArray(doc.links) ? doc.links.length : 0,
-      links: (doc.links || []).map((l: any) => ({
-        _id: l._id ? l._id.toString() : undefined,
-        title: l.title || "",
-        subtitle: l.subtitle || "",
-        url: l.url || "",
-        icon: l.icon || "website",
-        isActive: l.isActive !== false,
-        clicks: Number(l.clicks) || 0,
-      })),
-      updatedAt: doc.updatedAt ? new Date(doc.updatedAt).toISOString() : new Date().toISOString(),
-    }));
+    const cards: CardListItem[] = rawCards.map((doc: any) => {
+      const num = doc.cardNumber || parseInt(doc.slug, 10) || 1;
+      const padded = num < 10 ? `0${num}` : `${num}`;
+      return {
+        _id: doc._id.toString(),
+        cardNumber: num,
+        name: `Card #${padded}`,
+        country: (doc.country || "").trim(),
+        slug: doc.slug,
+        jobTitle: "",
+        department: "",
+        headline: "",
+        location: doc.location || "",
+        avatarUrl: doc.avatarUrl || "",
+        themeColor: doc.themeColor || "#0a192f",
+        phone: "",
+        email: "",
+        mode: doc.mode === "redirect" ? "redirect" : "profile",
+        redirectUrl: doc.redirectUrl || "",
+        isActive: doc.isActive ?? true,
+        views: Number(doc.views) || 0,
+        vcardClicks: 0,
+        lastTappedAt: doc.lastTappedAt ? new Date(doc.lastTappedAt).toISOString() : undefined,
+        linksCount: Array.isArray(doc.links) ? doc.links.length : 0,
+        links: (doc.links || []).map((l: any) => ({
+          _id: l._id ? l._id.toString() : undefined,
+          title: l.title || "",
+          subtitle: l.subtitle || "",
+          url: l.url || "",
+          icon: l.icon || "website",
+          isActive: l.isActive !== false,
+          clicks: Number(l.clicks) || 0,
+        })),
+        updatedAt: doc.updatedAt ? new Date(doc.updatedAt).toISOString() : new Date().toISOString(),
+      };
+    });
 
     return {
       cards,
       total,
       page,
       totalPages: Math.ceil(total / limit) || 1,
-      departments: (distinctDepts || []).filter(Boolean) as string[],
+      countries: (distinctCountries || []).filter(Boolean).sort((a: string, b: string) => a.localeCompare(b)) as string[],
     };
   } catch (error) {
     console.error("Error in getCards:", error);
@@ -350,7 +361,7 @@ export async function getCards({
       total: 0,
       page: 1,
       totalPages: 1,
-      departments: [],
+      countries: [],
     };
   }
 }
@@ -364,9 +375,8 @@ export async function getAnalyticsSummary(): Promise<AnalyticsSummary> {
     await connectToDatabase();
     await ensureSeedCards();
 
-    // Fetch all 50 cards in one single rapid query
     const allCards = await Card.find()
-      .select("cardNumber name jobTitle views lastTappedAt mode redirectUrl links avatarUrl isActive")
+      .select("cardNumber country slug views lastTappedAt mode redirectUrl links isActive")
       .lean();
 
     let totalTaps = 0;
@@ -390,23 +400,21 @@ export async function getAnalyticsSummary(): Promise<AnalyticsSummary> {
       }
     }
 
-    // Sort by views to get top performer
     const sortedByViews = [...allCards].sort((a: any, b: any) => (b.views || 0) - (a.views || 0));
     const topPerformerDoc: any = sortedByViews[0] || null;
 
-    // Filter cards with lastTappedAt to get live recent activity
     const recentTappedDocs: any[] = [...allCards]
       .filter((c: any) => c.lastTappedAt)
       .sort((a: any, b: any) => new Date(b.lastTappedAt).getTime() - new Date(a.lastTappedAt).getTime())
       .slice(0, 8);
 
     const tapThroughRate =
-      totalTaps > 0 ? Math.min(100, Number(((totalClicks / totalTaps) * 100).toFixed(1))) : 0;
+      totalTaps > 0 ? Number(((totalClicks / totalTaps) * 100).toFixed(1)) : 0;
 
     const recentTaps: RecentTapActivity[] = recentTappedDocs.map((c: any) => ({
       cardNumber: c.cardNumber || parseInt(c.slug, 10) || 1,
+      country: (c.country || "").trim(),
       slug: c.slug,
-      cardName: c.name,
       mode: c.mode || "profile",
       redirectUrl: c.redirectUrl || "",
       timestamp: new Date(c.lastTappedAt).toISOString(),
@@ -416,19 +424,19 @@ export async function getAnalyticsSummary(): Promise<AnalyticsSummary> {
       totalCards: allCards.length || 50,
       totalActive,
       totalTaps,
+      totalClicks,
       totalCustomLinks,
       totalProfiles,
-      topPerformer: topPerformerDoc && topPerformerDoc.views > 0
-        ? {
-            cardNumber: topPerformerDoc.cardNumber || 1,
-            name: topPerformerDoc.name,
-            jobTitle: topPerformerDoc.jobTitle || "",
-            views: topPerformerDoc.views || 0,
-            slug: topPerformerDoc.slug,
-            avatarUrl: topPerformerDoc.avatarUrl || "",
-            mode: topPerformerDoc.mode || "profile",
-          }
-        : null,
+      topPerformer:
+        topPerformerDoc && topPerformerDoc.views > 0
+          ? {
+              cardNumber: topPerformerDoc.cardNumber || 1,
+              country: (topPerformerDoc.country || "").trim(),
+              views: topPerformerDoc.views || 0,
+              slug: topPerformerDoc.slug,
+              mode: topPerformerDoc.mode || "profile",
+            }
+          : null,
       tapThroughRate: tapThroughRate || 0,
       recentTaps,
     };
@@ -438,6 +446,7 @@ export async function getAnalyticsSummary(): Promise<AnalyticsSummary> {
       totalCards: 50,
       totalActive: 0,
       totalTaps: 0,
+      totalClicks: 0,
       totalCustomLinks: 0,
       totalProfiles: 0,
       topPerformer: null,
@@ -472,7 +481,8 @@ export async function toggleCardStatus(cardId: string, isActive: boolean) {
 }
 
 export interface CardFormData {
-  name: string;
+  name?: string;
+  country?: string;
   cardNumber?: number;
   slug?: string;
   jobTitle?: string;
@@ -490,7 +500,7 @@ export interface CardFormData {
 }
 
 /**
- * Update card details (including optional custom/secure unguessable URL slug).
+ * Update card details (internal country + Bio channels / custom redirect mode).
  */
 export async function updateCard(cardId: string, data: CardFormData) {
   try {
@@ -506,7 +516,10 @@ export async function updateCard(cardId: string, data: CardFormData) {
 
     // Automatically ensure unguessable secure slug (prevents sequential URL guessing /1, /2, /3)
     // Card #2 is allowed to maintain slug "2" for physical QR testing per admin requirement
-    if ((!existing.slug || /^\d+$/.test(existing.slug)) && !(existing.cardNumber === 2 && (data.slug === "2" || existing.slug === "2"))) {
+    if (
+      (!existing.slug || /^\d+$/.test(existing.slug)) &&
+      !(existing.cardNumber === 2 && (data.slug === "2" || existing.slug === "2"))
+    ) {
       const chars = "abcdefghjkmnpqrstuvwxyz23456789";
       let token = "";
       for (let i = 0; i < 4; i++) {
@@ -522,16 +535,15 @@ export async function updateCard(cardId: string, data: CardFormData) {
     }
 
     const cleanUrl = normalizeRedirectUrl(data.redirectUrl);
+    const padNum = existing.cardNumber < 10 ? `0${existing.cardNumber}` : `${existing.cardNumber}`;
 
-    existing.name = (data.name || "").trim().slice(0, 100) || `Card #${existing.cardNumber < 10 ? '0' + existing.cardNumber : existing.cardNumber}`;
-    existing.jobTitle = (data.jobTitle || "").trim().slice(0, 100);
-    existing.department = (data.department || "").trim().slice(0, 80) || "Reach World";
-    existing.headline = (data.headline || "").trim().slice(0, 200);
-    existing.location = (data.location || "").trim().slice(0, 100) || "Amman, Jordan";
-    existing.avatarUrl = (data.avatarUrl || "").trim().slice(0, 500);
-    existing.themeColor = (data.themeColor || "#0a192f").slice(0, 30);
-    existing.phone = (data.phone || "").trim().slice(0, 50);
-    existing.email = (data.email || "").trim().slice(0, 100);
+    existing.name = `Card #${padNum}`;
+    existing.country = (data.country || "").trim().slice(0, 80);
+    existing.jobTitle = "";
+    existing.department = "";
+    existing.headline = "";
+    existing.phone = "";
+    existing.email = "";
     existing.mode = data.mode === "redirect" ? "redirect" : "profile";
     existing.redirectUrl = cleanUrl;
 
@@ -545,12 +557,15 @@ export async function updateCard(cardId: string, data: CardFormData) {
         const found = existingLinks.find(
           (ex: any) => (nl._id && ex._id?.toString() === nl._id) || ex.icon === nl.icon
         );
+        const rawUrl = (nl.url || "").trim();
         return {
-          ...nl,
+          _id: found?._id || nl._id || undefined,
           title: (nl.title || "").trim().slice(0, 80),
           subtitle: (nl.subtitle || "").trim().slice(0, 100),
-          url: sanitizeLinkUrl(nl.url || "", nl.icon),
-          clicks: found ? (found.clicks || 0) : (nl.clicks || 0),
+          url: rawUrl ? sanitizeLinkUrl(rawUrl, nl.icon) : "",
+          icon: nl.icon || "website",
+          isActive: nl.isActive !== false,
+          clicks: found ? Number(found.clicks) || 0 : Number(nl.clicks) || 0,
         };
       }) as any;
     }
@@ -559,6 +574,10 @@ export async function updateCard(cardId: string, data: CardFormData) {
 
     revalidatePath("/dashboard");
     revalidatePath(`/${existing.slug}`);
+    if (existing.cardNumber === 2) {
+      revalidatePath("/2");
+      revalidatePath("/rw-02-ey39");
+    }
     if (oldSlug && oldSlug !== existing.slug) {
       revalidatePath(`/${oldSlug}`);
     }
@@ -624,7 +643,7 @@ export async function deleteCard(_cardId: string) {
 }
 
 /**
- * Reset a card slot to clean default without deleting the slot.
+ * Reset a card slot to clean default Bio configuration without deleting the slot.
  */
 export async function resetCard(cardId: string) {
   try {
@@ -639,9 +658,10 @@ export async function resetCard(cardId: string) {
     const padded = card.cardNumber < 10 ? `0${card.cardNumber}` : `${card.cardNumber}`;
 
     card.name = `Card #${padded}`;
-    card.jobTitle = "Team Member";
-    card.department = "Reach World";
-    card.headline = "Reach World NFC Smart Card";
+    card.country = "";
+    card.jobTitle = "";
+    card.department = "";
+    card.headline = "";
     card.location = "Amman, Jordan";
     card.avatarUrl = "";
     card.themeColor = "#0a192f";
@@ -650,12 +670,16 @@ export async function resetCard(cardId: string) {
     card.mode = "profile";
     card.redirectUrl = "";
     card.isActive = true;
-    card.links = [] as any;
+    card.links = createDefaultBioLinks() as any;
 
     await card.save();
 
     revalidatePath("/dashboard");
     revalidatePath(`/${card.slug}`);
+    if (card.cardNumber === 2) {
+      revalidatePath("/2");
+      revalidatePath("/rw-02-ey39");
+    }
 
     return { success: true };
   } catch (err: any) {
@@ -760,7 +784,7 @@ export async function recordCardTap(cardId: string, userAgent?: string) {
   try {
     const ua = (userAgent || "").toLowerCase();
 
-    // Ignore social bot crawlers generating link previews
+    // Ignore social/search/preview bot crawlers
     const isBot =
       ua.includes("bot") ||
       ua.includes("spider") ||
@@ -770,7 +794,19 @@ export async function recordCardTap(cardId: string, userAgent?: string) {
       ua.includes("twitterbot") ||
       ua.includes("linkedinbot") ||
       ua.includes("telegrambot") ||
-      ua.includes("slackbot");
+      ua.includes("slackbot") ||
+      ua.includes("discordbot") ||
+      ua.includes("snapchat") ||
+      ua.includes("pinterest") ||
+      ua.includes("skypeuripreview") ||
+      ua.includes("embedly") ||
+      ua.includes("applebot") ||
+      ua.includes("googlebot") ||
+      ua.includes("bingbot") ||
+      ua.includes("headless") ||
+      ua.includes("preview") ||
+      ua.includes("curl") ||
+      ua.includes("wget");
 
     if (isBot) return;
 
@@ -786,7 +822,7 @@ export async function recordCardTap(cardId: string, userAgent?: string) {
 }
 
 /**
- * Export all 50 cards with clean, client-safe wording.
+ * Export all 50 cards with clean, company-safe columns (Country only, zero personal employee fields).
  */
 export async function exportCardsToCSV(): Promise<string> {
   try {
@@ -796,47 +832,44 @@ export async function exportCardsToCSV(): Promise<string> {
 
     const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://reachworld.com";
     const cards = await Card.find()
-      .select("cardNumber slug name jobTitle department mode redirectUrl phone email isActive views lastTappedAt")
+      .select("cardNumber country slug mode redirectUrl isActive views links lastTappedAt")
       .sort({ cardNumber: 1 })
       .lean();
 
     const headers = [
       "Card Number",
+      "Country",
       "Path (Slug)",
       "Card URL",
-      "Link Type",
-      "Assigned Website / Link",
-      "Employee Name",
-      "Job Title",
-      "Department",
-      "Phone",
-      "Email",
+      "Mode",
+      "Custom Link",
       "Status",
       "Total Taps",
+      "Total Clicks",
       "Last Tapped At",
     ];
 
-    const escape = (val: any) => `"${(String(val || "")).replace(/"/g, '""')}"`;
+    const escape = (val: any) => `"${String(val ?? "").replace(/"/g, '""')}"`;
 
     const rows = cards.map((c: any) => {
       const nfcUrl = `${baseUrl}/${c.slug}`;
       const status = c.isActive ? "Active" : "Paused";
-      const linkType = c.mode === "redirect" ? "Custom Link" : "Digital Profile";
+      const linkType = c.mode === "redirect" ? "Custom Link" : "Bio Profile";
+      const totalClicks = Array.isArray(c.links)
+        ? c.links.reduce((acc: number, l: any) => acc + (Number(l.clicks) || 0), 0)
+        : 0;
       const lastTapped = c.lastTappedAt ? new Date(c.lastTappedAt).toLocaleString() : "Never";
 
       return [
         escape(c.cardNumber),
+        escape(c.country || "Unassigned"),
         escape(c.slug),
         escape(nfcUrl),
         escape(linkType),
         escape(c.redirectUrl || ""),
-        escape(c.name),
-        escape(c.jobTitle),
-        escape(c.department),
-        escape(c.phone || ""),
-        escape(c.email || ""),
         escape(status),
         escape(c.views || 0),
+        escape(totalClicks),
         escape(lastTapped),
       ].join(",");
     });
@@ -853,6 +886,7 @@ export async function exportCardsToCSV(): Promise<string> {
  */
 export async function importCardsFromCSV(records: Array<{
   cardNumber?: number | string;
+  country?: string;
   name?: string;
   jobTitle?: string;
   department?: string;
@@ -861,11 +895,6 @@ export async function importCardsFromCSV(records: Array<{
   mode?: string;
   redirectUrl?: string;
   location?: string;
-  website?: string;
-  linkedin?: string;
-  instagram?: string;
-  facebook?: string;
-  twitter?: string;
 }>) {
   try {
     await connectToDatabase();
@@ -882,12 +911,7 @@ export async function importCardsFromCSV(records: Array<{
       const card = await Card.findOne({ cardNumber: slotNum });
       if (!card) continue;
 
-      if (r.name && r.name.trim()) card.name = r.name.trim();
-      if (r.jobTitle) card.jobTitle = r.jobTitle.trim();
-      if (r.department) card.department = r.department.trim();
-      if (r.email) card.email = r.email.trim();
-      if (r.phone) card.phone = r.phone.trim();
-      if (r.location) card.location = r.location.trim();
+      if (r.country && r.country.trim()) card.country = r.country.trim();
 
       if (r.mode) {
         const m = r.mode.toLowerCase();

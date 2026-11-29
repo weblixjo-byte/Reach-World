@@ -1,7 +1,12 @@
 "use client";
 
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { LinkIconType } from "@/models/Card";
+import {
+  resolveBioChannels,
+  extractDisplayHandle,
+  BioPlatformType,
+} from "@/lib/bio-defaults";
 import "./bio-page.css";
 
 interface BioCardViewProps {
@@ -9,6 +14,7 @@ interface BioCardViewProps {
     _id: string;
     cardNumber?: number;
     name: string;
+    country?: string;
     slug: string;
     jobTitle?: string;
     department?: string;
@@ -35,84 +41,6 @@ interface BioCardViewProps {
 type Lang = "en" | "ar";
 type BrandKey = "rre" | "ri";
 type SocialPlatform = "facebook" | "instagram" | "x" | "youtube" | "linkedin";
-
-interface Branch {
-  city: { en: string; ar: string };
-  country: { en: string; ar: string };
-  lat: number;
-  lng: number;
-  review: string;
-}
-
-const CONFIG: Record<BrandKey, { branches: Branch[]; social: [SocialPlatform, string, string][] }> = {
-  rre: {
-    branches: [
-      {
-        city: { en: "Amman", ar: "عمّان" },
-        country: { en: "Jordan", ar: "الأردن" },
-        lat: 31.97,
-        lng: 35.865,
-        review: "https://g.page/r/CVG1j9dlmMX3EAE/review",
-      },
-    ],
-    social: [
-      ["facebook", "https://www.facebook.com/realestate.reach", "realestate.reach"],
-      ["instagram", "https://www.instagram.com/reach_realestate/", "@reach_realestate"],
-      ["x", "https://x.com/ReachEstate", "@ReachEstate"],
-      ["youtube", "https://www.youtube.com/channel/UCCcIpIM96FzJVnQ7oPH1-HQ", "Reach Real Estate"],
-      ["linkedin", "https://www.linkedin.com/company/reachrealestate/", "Reach Real Estate"],
-    ],
-  },
-  ri: {
-    branches: [
-      {
-        city: { en: "Amman", ar: "عمّان" },
-        country: { en: "Jordan", ar: "الأردن" },
-        lat: 31.97,
-        lng: 35.865,
-        review: "https://g.page/r/CXbxA9woktnQEAE/review",
-      },
-    ],
-    social: [
-      ["facebook", "https://www.facebook.com/ReachImmigration/", "ReachImmigration"],
-      ["instagram", "https://www.instagram.com/reachimmigration/", "@reachimmigration"],
-      ["x", "https://x.com/reachmigration", "@reachmigration"],
-      ["youtube", "https://www.youtube.com/channel/UCTaovttUyZak_jhj11Ryp8g", "Reach Immigration"],
-      ["linkedin", "https://www.linkedin.com/company/reach-immigration---ri", "Reach Immigration – RI"],
-    ],
-  },
-};
-
-const TZ: Record<string, [number, number]> = {
-  "Asia/Amman": [31.95, 35.93],
-  "Asia/Baghdad": [33.31, 44.36],
-  "Africa/Cairo": [30.04, 31.24],
-  "Asia/Riyadh": [24.71, 46.68],
-  "Europe/London": [51.51, -0.13],
-  "Asia/Dubai": [25.2, 55.27],
-  "Asia/Kuwait": [29.37, 47.98],
-  "Asia/Nicosia": [35.17, 33.36],
-  "Europe/Nicosia": [35.17, 33.36],
-  "Asia/Famagusta": [35.12, 33.94],
-  "Asia/Qatar": [25.29, 51.53],
-  "Asia/Aden": [12.79, 45.03],
-  "Asia/Gaza": [31.5, 34.47],
-  "Asia/Hebron": [31.53, 35.1],
-  "Asia/Jerusalem": [31.77, 35.21],
-  "Europe/Istanbul": [41.01, 28.98],
-  "Africa/Tunis": [36.81, 10.18],
-  "Europe/Madrid": [40.42, -3.7],
-  "Atlantic/Canary": [28.12, -15.43],
-  "Europe/Athens": [37.98, 23.73],
-  "Asia/Bahrain": [26.23, 50.59],
-  "Asia/Muscat": [23.59, 58.41],
-  "Asia/Beirut": [33.89, 35.5],
-  "Asia/Damascus": [33.51, 36.29],
-  "Africa/Tripoli": [32.89, 13.19],
-  "Africa/Algiers": [36.75, 3.06],
-  "Africa/Casablanca": [33.57, -7.59],
-  "Africa/Khartoum": [15.5, 32.56],
-};
 
 const T = {
   en: {
@@ -150,42 +78,6 @@ const T = {
     },
   },
 } as const;
-
-function km(a: [number, number], b: [number, number]): number {
-  const R = 6371;
-  const r = Math.PI / 180;
-  const dLa = (b[0] - a[0]) * r;
-  const dLo = (b[1] - a[1]) * r;
-  const h =
-    Math.sin(dLa / 2) ** 2 +
-    Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLo / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(h));
-}
-
-function getRegionPos(): [number, number] | null {
-  try {
-    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    return TZ[tz] || null;
-  } catch {
-    return null;
-  }
-}
-
-function getNearestBranch(key: BrandKey, userPos: [number, number] | null): Branch {
-  const list = CONFIG[key].branches;
-  const pos = userPos || getRegionPos();
-  if (!pos) return list[0];
-  let best = 0;
-  let bd = Infinity;
-  list.forEach((b, i) => {
-    const d = km(pos, [b.lat, b.lng]);
-    if (d < bd) {
-      bd = d;
-      best = i;
-    }
-  });
-  return list[best];
-}
 
 function SocialGlyph({ type }: { type: SocialPlatform }) {
   switch (type) {
@@ -662,7 +554,6 @@ export default function BioCardView({ card }: BioCardViewProps) {
   const [isIntro, setIsIntro] = useState(true);
   const [isReady, setIsReady] = useState(false);
   const [isLocked, setIsLocked] = useState(true);
-  const [userPos, setUserPos] = useState<[number, number] | null>(null);
   const [openBrands, setOpenBrands] = useState<Record<BrandKey, boolean>>({
     rre: false,
     ri: false,
@@ -679,18 +570,49 @@ export default function BioCardView({ card }: BioCardViewProps) {
   const cleanIntroTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const brandScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const channels = useMemo(() => resolveBioChannels(card.links), [card.links]);
+
+  const rreReview = channels.find((c) => c.icon === "rre_review");
+  const rreSocials = channels.filter(
+    (c) => c.brand === "rre" && c.kind === "social" && c.isActive && c.url.trim()
+  );
+  const showRre = Boolean(
+    (rreReview && rreReview.isActive && rreReview.url.trim()) || rreSocials.length > 0
+  );
+
+  const riReview = channels.find((c) => c.icon === "ri_review");
+  const riSocials = channels.filter(
+    (c) => c.brand === "ri" && c.kind === "social" && c.isActive && c.url.trim()
+  );
+  const showRi = Boolean(
+    (riReview && riReview.isActive && riReview.url.trim()) || riSocials.length > 0
+  );
+
+  const rwWebsite = channels.find((c) => c.icon === "rw_website");
+
   const trackClick = useCallback(
-    (icon: string) => {
+    (icon: string, linkId?: string) => {
       try {
+        const payload = JSON.stringify({
+          cardId: card._id,
+          slug: card.slug,
+          type: "click",
+          linkId,
+          icon,
+        });
+        if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
+          const blob = new Blob([payload], { type: "application/json" });
+          if (navigator.sendBeacon("/api/track", blob)) return;
+        }
         fetch("/api/track", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ slug: card.slug, type: "click", icon }),
+          body: payload,
           keepalive: true,
         }).catch(() => {});
       } catch {}
     },
-    [card.slug]
+    [card._id, card.slug]
   );
 
   const triggerReady = useCallback(() => {
@@ -721,7 +643,6 @@ export default function BioCardView({ card }: BioCardViewProps) {
     } catch {}
   }, []);
 
-  // Language, theme/scroll lock, and intro initialization
   useEffect(() => {
     try {
       const qs = new URLSearchParams(window.location.search);
@@ -746,23 +667,6 @@ export default function BioCardView({ card }: BioCardViewProps) {
       }
     } catch {}
 
-    // Silently check geolocation permission if already granted
-    try {
-      if (navigator.permissions && navigator.permissions.query) {
-        navigator.permissions
-          .query({ name: "geolocation" as PermissionName })
-          .then((s) => {
-            if (s.state === "granted") {
-              navigator.geolocation.getCurrentPosition(
-                (p) => setUserPos([p.coords.latitude, p.coords.longitude]),
-                () => {}
-              );
-            }
-          })
-          .catch(() => {});
-      }
-    } catch {}
-
     document.body.style.overflow = "hidden";
 
     const reduce =
@@ -783,7 +687,6 @@ export default function BioCardView({ card }: BioCardViewProps) {
     };
   }, [triggerReady]);
 
-  // IntersectionObserver once ready
   useEffect(() => {
     if (!isReady || !rootRef.current) return;
 
@@ -839,17 +742,15 @@ export default function BioCardView({ card }: BioCardViewProps) {
     });
   };
 
-  const handleCtaClick = (brandKey: BrandKey) => {
+  const handleCtaClick = (icon: string, linkId?: string) => {
     try {
       if (navigator.vibrate) navigator.vibrate(12);
     } catch {}
-    trackClick(`${brandKey}_review`);
+    trackClick(icon, linkId);
   };
 
   const L = T[lang];
   const dir = lang === "ar" ? "rtl" : "ltr";
-  const rreBranch = getNearestBranch("rre", userPos);
-  const riBranch = getNearestBranch("ri", userPos);
 
   const rootClasses = [
     "rw-bio-root",
@@ -919,214 +820,242 @@ export default function BioCardView({ card }: BioCardViewProps) {
 
           <div className="b-grid">
             {/* Reach Real Estate */}
-            <article
-              className={`brand${revealed.rre ? " in" : ""}`}
-              id="rre"
-              data-brand="rre"
-              data-reveal-id="rre"
-              style={
-                {
-                  "--c": "#DCC263",
-                  "--on-c": "#2A2208",
-                  "--c-ink": "#8A6D12",
-                  "--tint": "#F6EFD6",
-                  "--deg": "132deg",
-                } as React.CSSProperties
-              }
-            >
-              <div className="b-left">
-                <div className="b-top">
-                  <div>
-                    <div className="b-logo">
-                      <ReachRealEstateSvg />
-                    </div>
-                    <p className="b-tag">
-                      <span>{L.rre_tag}</span>
-                      <br />
-                      <span className="b-motto">{L.rre_motto}</span>
-                    </p>
-                  </div>
-                </div>
-              </div>
-              <div className="b-right">
-                <a
-                  className="cta"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  href={rreBranch.review}
-                  onClick={() => handleCtaClick("rre")}
-                >
-                  <span className="g">
-                    <GoogleIcon />
-                  </span>
-                  <span className="cta-t">
-                    <b>{L.review}</b>
-                    <small>
-                      <span className="stars">★★★★★</span>
-                    </small>
-                  </span>
-                  <span className="arrow">
-                    <ArrowIcon />
-                  </span>
-                </a>
-                <div
-                  ref={(el) => {
-                    followRefs.current.rre = el;
-                  }}
-                  className={`follow${openBrands.rre ? " open" : ""}`}
-                >
-                  <button
-                    type="button"
-                    className="f-btn"
-                    aria-expanded={openBrands.rre}
-                    onClick={() => handleToggleFollow("rre")}
-                  >
-                    <span className="f-ico">
-                      <FollowIcon />
-                    </span>
-                    <span className="f-t">
-                      <b>{L.follow}</b>
-                      <small>{L.follow_sub}</small>
-                    </span>
-                    <span className="chev">
-                      <ChevIcon />
-                    </span>
-                  </button>
-                  <div className="f-panel">
+            {showRre && (
+              <article
+                className={`brand${revealed.rre ? " in" : ""}`}
+                id="rre"
+                data-brand="rre"
+                data-reveal-id="rre"
+                style={
+                  {
+                    "--c": "#DCC263",
+                    "--on-c": "#2A2208",
+                    "--c-ink": "#8A6D12",
+                    "--tint": "#F6EFD6",
+                    "--deg": "132deg",
+                  } as React.CSSProperties
+                }
+              >
+                <div className="b-left">
+                  <div className="b-top">
                     <div>
-                      <ul className="f-list">
-                        {CONFIG.rre.social.map(([p, url, handle], i) => (
-                          <li key={p} style={{ "--i": i } as React.CSSProperties}>
-                            <a
-                              href={url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              onClick={() => trackClick(p)}
-                            >
-                              <span className="ic">
-                                <SocialGlyph type={p} />
-                              </span>
-                              <span className="nm">
-                                <b>{L.p[p]}</b>
-                                <small>{handle}</small>
-                              </span>
-                              <span className="go">
-                                <GoIcon />
-                              </span>
-                            </a>
-                          </li>
-                        ))}
-                      </ul>
+                      <div className="b-logo">
+                        <ReachRealEstateSvg />
+                      </div>
+                      <p className="b-tag">
+                        <span>{L.rre_tag}</span>
+                        <br />
+                        <span className="b-motto">{L.rre_motto}</span>
+                      </p>
                     </div>
                   </div>
                 </div>
-              </div>
-            </article>
+                <div className="b-right">
+                  {rreReview && rreReview.isActive && rreReview.url.trim() && (
+                    <a
+                      className="cta"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      href={rreReview.url}
+                      onClick={() => handleCtaClick(rreReview.icon, rreReview._id)}
+                    >
+                      <span className="g">
+                        <GoogleIcon />
+                      </span>
+                      <span className="cta-t">
+                        <b>{L.review}</b>
+                        <small>
+                          <span className="stars">★★★★★</span>
+                        </small>
+                      </span>
+                      <span className="arrow">
+                        <ArrowIcon />
+                      </span>
+                    </a>
+                  )}
+                  {rreSocials.length > 0 && (
+                    <div
+                      ref={(el) => {
+                        followRefs.current.rre = el;
+                      }}
+                      className={`follow${openBrands.rre ? " open" : ""}`}
+                    >
+                      <button
+                        type="button"
+                        className="f-btn"
+                        aria-expanded={openBrands.rre}
+                        onClick={() => handleToggleFollow("rre")}
+                      >
+                        <span className="f-ico">
+                          <FollowIcon />
+                        </span>
+                        <span className="f-t">
+                          <b>{L.follow}</b>
+                          <small>{L.follow_sub}</small>
+                        </span>
+                        <span className="chev">
+                          <ChevIcon />
+                        </span>
+                      </button>
+                      <div className="f-panel">
+                        <div>
+                          <ul className="f-list">
+                            {rreSocials.map((ch, i) => {
+                              const p = ch.platform as SocialPlatform;
+                              const displayHandle = extractDisplayHandle(
+                                ch.url,
+                                ch.subtitle,
+                                ch.platform as BioPlatformType
+                              );
+                              return (
+                                <li key={ch.icon} style={{ "--i": i } as React.CSSProperties}>
+                                  <a
+                                    href={ch.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    onClick={() => trackClick(ch.icon, ch._id)}
+                                  >
+                                    <span className="ic">
+                                      <SocialGlyph type={p} />
+                                    </span>
+                                    <span className="nm">
+                                      <b>{L.p[p]}</b>
+                                      <small>{displayHandle}</small>
+                                    </span>
+                                    <span className="go">
+                                      <GoIcon />
+                                    </span>
+                                  </a>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </article>
+            )}
 
             {/* Reach Immigration */}
-            <article
-              className={`brand${revealed.ri ? " in" : ""}`}
-              id="ri"
-              data-brand="ri"
-              data-reveal-id="ri"
-              style={
-                {
-                  "--c": "#6F1D46",
-                  "--on-c": "#fff",
-                  "--c-ink": "#6F1D46",
-                  "--tint": "#F3E4EB",
-                  "--deg": "122deg",
-                } as React.CSSProperties
-              }
-            >
-              <div className="b-left">
-                <div className="b-top">
-                  <div>
-                    <div className="b-logo">
-                      <ReachImmigrationSvg />
-                    </div>
-                    <p className="b-tag">
-                      <span>{L.ri_tag}</span>
-                      <br />
-                      <span className="b-motto">{L.ri_motto}</span>
-                    </p>
-                  </div>
-                </div>
-              </div>
-              <div className="b-right">
-                <a
-                  className="cta"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  href={riBranch.review}
-                  onClick={() => handleCtaClick("ri")}
-                >
-                  <span className="g">
-                    <GoogleIcon />
-                  </span>
-                  <span className="cta-t">
-                    <b>{L.review}</b>
-                    <small>
-                      <span className="stars">★★★★★</span>
-                    </small>
-                  </span>
-                  <span className="arrow">
-                    <ArrowIcon />
-                  </span>
-                </a>
-                <div
-                  ref={(el) => {
-                    followRefs.current.ri = el;
-                  }}
-                  className={`follow${openBrands.ri ? " open" : ""}`}
-                >
-                  <button
-                    type="button"
-                    className="f-btn"
-                    aria-expanded={openBrands.ri}
-                    onClick={() => handleToggleFollow("ri")}
-                  >
-                    <span className="f-ico">
-                      <FollowIcon />
-                    </span>
-                    <span className="f-t">
-                      <b>{L.follow}</b>
-                      <small>{L.follow_sub}</small>
-                    </span>
-                    <span className="chev">
-                      <ChevIcon />
-                    </span>
-                  </button>
-                  <div className="f-panel">
+            {showRi && (
+              <article
+                className={`brand${revealed.ri ? " in" : ""}`}
+                id="ri"
+                data-brand="ri"
+                data-reveal-id="ri"
+                style={
+                  {
+                    "--c": "#6F1D46",
+                    "--on-c": "#fff",
+                    "--c-ink": "#6F1D46",
+                    "--tint": "#F3E4EB",
+                    "--deg": "122deg",
+                  } as React.CSSProperties
+                }
+              >
+                <div className="b-left">
+                  <div className="b-top">
                     <div>
-                      <ul className="f-list">
-                        {CONFIG.ri.social.map(([p, url, handle], i) => (
-                          <li key={p} style={{ "--i": i } as React.CSSProperties}>
-                            <a
-                              href={url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              onClick={() => trackClick(p)}
-                            >
-                              <span className="ic">
-                                <SocialGlyph type={p} />
-                              </span>
-                              <span className="nm">
-                                <b>{L.p[p]}</b>
-                                <small>{handle}</small>
-                              </span>
-                              <span className="go">
-                                <GoIcon />
-                              </span>
-                            </a>
-                          </li>
-                        ))}
-                      </ul>
+                      <div className="b-logo">
+                        <ReachImmigrationSvg />
+                      </div>
+                      <p className="b-tag">
+                        <span>{L.ri_tag}</span>
+                        <br />
+                        <span className="b-motto">{L.ri_motto}</span>
+                      </p>
                     </div>
                   </div>
                 </div>
-              </div>
-            </article>
+                <div className="b-right">
+                  {riReview && riReview.isActive && riReview.url.trim() && (
+                    <a
+                      className="cta"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      href={riReview.url}
+                      onClick={() => handleCtaClick(riReview.icon, riReview._id)}
+                    >
+                      <span className="g">
+                        <GoogleIcon />
+                      </span>
+                      <span className="cta-t">
+                        <b>{L.review}</b>
+                        <small>
+                          <span className="stars">★★★★★</span>
+                        </small>
+                      </span>
+                      <span className="arrow">
+                        <ArrowIcon />
+                      </span>
+                    </a>
+                  )}
+                  {riSocials.length > 0 && (
+                    <div
+                      ref={(el) => {
+                        followRefs.current.ri = el;
+                      }}
+                      className={`follow${openBrands.ri ? " open" : ""}`}
+                    >
+                      <button
+                        type="button"
+                        className="f-btn"
+                        aria-expanded={openBrands.ri}
+                        onClick={() => handleToggleFollow("ri")}
+                      >
+                        <span className="f-ico">
+                          <FollowIcon />
+                        </span>
+                        <span className="f-t">
+                          <b>{L.follow}</b>
+                          <small>{L.follow_sub}</small>
+                        </span>
+                        <span className="chev">
+                          <ChevIcon />
+                        </span>
+                      </button>
+                      <div className="f-panel">
+                        <div>
+                          <ul className="f-list">
+                            {riSocials.map((ch, i) => {
+                              const p = ch.platform as SocialPlatform;
+                              const displayHandle = extractDisplayHandle(
+                                ch.url,
+                                ch.subtitle,
+                                ch.platform as BioPlatformType
+                              );
+                              return (
+                                <li key={ch.icon} style={{ "--i": i } as React.CSSProperties}>
+                                  <a
+                                    href={ch.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    onClick={() => trackClick(ch.icon, ch._id)}
+                                  >
+                                    <span className="ic">
+                                      <SocialGlyph type={p} />
+                                    </span>
+                                    <span className="nm">
+                                      <b>{L.p[p]}</b>
+                                      <small>{displayHandle}</small>
+                                    </span>
+                                    <span className="go">
+                                      <GoIcon />
+                                    </span>
+                                  </a>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </article>
+            )}
           </div>
         </section>
 
@@ -1139,14 +1068,17 @@ export default function BioCardView({ card }: BioCardViewProps) {
           <div className="rw-mini-slot">
             <ReachWorldSvg mini />
           </div>
-          <a
-            className="site"
-            href="https://www.reachworld.com"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            www.reachworld.com
-          </a>
+          {rwWebsite && rwWebsite.isActive && rwWebsite.url.trim() && (
+            <a
+              className="site"
+              href={rwWebsite.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => trackClick(rwWebsite.icon, rwWebsite._id)}
+            >
+              {extractDisplayHandle(rwWebsite.url, "www.reachworld.com", "website")}
+            </a>
+          )}
         </footer>
       </main>
     </div>

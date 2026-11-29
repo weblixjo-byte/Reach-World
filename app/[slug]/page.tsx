@@ -19,7 +19,6 @@ interface PageProps {
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const resolvedParams = await params;
-  const card = await getCardBySlug(resolvedParams.slug);
 
   const baseUrl =
     process.env.NEXT_PUBLIC_BASE_URL && !process.env.NEXT_PUBLIC_BASE_URL.includes("localhost")
@@ -31,32 +30,20 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       : "https://reach-world.vercel.app";
 
   const ogImageUrl = `${baseUrl}/og-image.jpg`;
-
-  if (!card) {
-    return {
-      metadataBase: new URL(baseUrl),
-      title: "Card Not Found — Reach World",
-      description: "Reach World Digital Card",
-    };
-  }
-
-  // Ultra-clean, prestigious executive title & description (short & elegant)
-  const title = `${card.name} — Reach World`;
-  const description = card.jobTitle
-    ? `${card.jobTitle} • Reach World`
-    : "Digital Business Card • Reach World";
-
   const cardUrl = `${baseUrl}/${resolvedParams.slug}`;
 
+  // Company-only metadata & browser tab title (zero employee names, job titles, or card numbers)
   return {
     metadataBase: new URL(baseUrl),
-    title,
-    description,
+    title: {
+      absolute: "Reach World",
+    },
+    description: "Reach World",
     openGraph: {
-      type: "profile",
+      type: "website",
       url: cardUrl,
-      title,
-      description,
+      title: "Reach World",
+      description: "Reach World",
       siteName: "Reach World",
       locale: "en_US",
       images: [
@@ -66,14 +53,14 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
           width: 1024,
           height: 1024,
           type: "image/jpeg",
-          alt: `${card.name} — Reach World Digital Card`,
+          alt: "Reach World",
         },
       ],
     },
     twitter: {
       card: "summary_large_image",
-      title,
-      description,
+      title: "Reach World",
+      description: "Reach World",
       images: [ogImageUrl],
     },
   };
@@ -87,12 +74,16 @@ export default async function PublicCardPage({ params }: PageProps) {
     notFound();
   }
 
-  // 1. Record the NFC tap in analytics
+  // 1. Record the NFC tap in analytics ONLY if card is active and not a browser prefetch
   const headersList = await headers();
   const userAgent = headersList.get("user-agent") || "";
+  const purpose = (headersList.get("purpose") || headersList.get("sec-purpose") || "").toLowerCase();
+  const isPrefetch =
+    purpose.includes("prefetch") || headersList.has("next-router-prefetch");
 
-  // Background non-blocking tap record
-  await recordCardTap(card._id, userAgent);
+  if (card.isActive && !isPrefetch) {
+    await recordCardTap(card._id, userAgent);
+  }
 
   // 2. If card is paused by admin/HR
   if (!card.isActive) {

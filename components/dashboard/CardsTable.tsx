@@ -14,6 +14,7 @@ import {
   Globe,
   Smartphone,
   BarChart3,
+  MapPin,
 } from "lucide-react";
 import { CardListItem, toggleCardStatus, resetCard } from "@/actions/card-actions";
 
@@ -29,6 +30,7 @@ interface CardsTableProps {
   onEditCard: (card: CardListItem) => void;
   onOpenPreview: (card: CardListItem) => void;
   onOpenAnalytics?: (card: CardListItem) => void;
+  onToggleSuccess?: () => void;
   onResetSuccess?: () => void;
 }
 
@@ -44,6 +46,7 @@ export default function CardsTable({
   onEditCard,
   onOpenPreview,
   onOpenAnalytics,
+  onToggleSuccess,
   onResetSuccess,
 }: CardsTableProps) {
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -65,7 +68,11 @@ export default function CardsTable({
     setTogglingId(card._id);
     try {
       await toggleCardStatus(card._id, !card.isActive);
-      card.isActive = !card.isActive;
+      if (onToggleSuccess) {
+        await onToggleSuccess();
+      } else {
+        card.isActive = !card.isActive;
+      }
     } catch (err) {
       console.error(err);
     } finally {
@@ -118,7 +125,7 @@ export default function CardsTable({
           <thead>
             <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-bold text-slate-700 uppercase tracking-wider">
               <th className="py-3.5 px-6 w-24">Slot</th>
-              <th className="py-3.5 px-4">Card Assignment</th>
+              <th className="py-3.5 px-4">Country</th>
               <th className="py-3.5 px-4">Destination Link</th>
               <th className="py-3.5 px-4 text-center">Status</th>
               <th className="py-3.5 px-4 text-center">Taps & Clicks</th>
@@ -172,10 +179,10 @@ export default function CardsTable({
                 const paddedSlot =
                   card.cardNumber < 10 ? `0${card.cardNumber}` : `${card.cardNumber}`;
                 const isRedirect = card.mode === "redirect";
-                const isDefaultName = card.name.startsWith("Card #");
-                const totalIconClicks =
-                  (card.links || []).reduce((acc, l) => acc + (l.clicks || 0), 0) +
-                  (card.vcardClicks || 0);
+                const totalIconClicks = (card.links || []).reduce(
+                  (acc, l) => acc + (l.clicks || 0),
+                  0
+                );
 
                 return (
                   <tr
@@ -196,22 +203,20 @@ export default function CardsTable({
                       </span>
                     </td>
 
-                    {/* Card Assignment (Name & Department) */}
-                    <td className="py-3.5 px-4 min-w-[220px]">
+                    {/* Country (Dashboard Only) */}
+                    <td className="py-3.5 px-4 min-w-[200px]">
                       <div className="min-w-0">
                         <div className="font-semibold text-xs text-[#0F172A] truncate flex items-center gap-1.5">
-                          {card.name}
+                          {card.country ? (
+                            <>
+                              <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                              <span>{card.country}</span>
+                            </>
+                          ) : (
+                            <span className="text-slate-400 font-normal">Unassigned</span>
+                          )}
                           {isSelected && (
                             <span className="w-1.5 h-1.5 rounded-full bg-[#0A192F]" />
-                          )}
-                        </div>
-                        <div className="text-[11px] text-slate-500 truncate mt-0.5 font-medium">
-                          {isDefaultName ? (
-                            <span className="text-slate-400 font-normal">Unassigned Slot</span>
-                          ) : (
-                            <span>
-                              {card.jobTitle || "Executive"} {card.department ? `• ${card.department}` : ""}
-                            </span>
                           )}
                         </div>
                       </div>

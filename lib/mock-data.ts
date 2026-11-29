@@ -1,5 +1,6 @@
 import { connectToDatabase } from "@/lib/db";
 import Card from "@/models/Card";
+import { createDefaultBioLinks } from "@/lib/bio-defaults";
 
 // In-memory flag to ensure initialization check runs only once during process lifetime
 let isInitialized = false;
@@ -65,9 +66,10 @@ export async function ensureSeedCards(): Promise<void> {
               cardNumber: slot,
               slug: String(slot),
               name: `Card #${padded}`,
-              jobTitle: "Team Member",
-              department: "Reach World",
-              headline: "Reach World NFC Smart Card",
+              country: "",
+              jobTitle: "",
+              department: "",
+              headline: "",
               location: "Amman, Jordan",
               avatarUrl: "",
               themeColor: "#0a192f",
@@ -77,7 +79,7 @@ export async function ensureSeedCards(): Promise<void> {
               redirectUrl: "",
               isActive: true,
               views: 0,
-              links: [],
+              links: createDefaultBioLinks(),
             },
           },
         });

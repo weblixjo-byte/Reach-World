@@ -42,18 +42,17 @@ const baseUrl =
 export const metadata: Metadata = {
   metadataBase: new URL(baseUrl),
   title: {
-    default: "Reach World — Digital Bio & NFC Cards Console",
+    default: "Reach World",
     template: "%s | Reach World",
   },
-  description:
-    "Enterprise NFC and Digital Business Card management platform for Reach World.",
+  description: "Reach World",
   openGraph: {
     type: "website",
     locale: "en_US",
     url: baseUrl,
     siteName: "Reach World",
-    title: "Reach World — Digital Business Cards",
-    description: "Connect instantly with Reach World NFC Smart Business Cards.",
+    title: "Reach World",
+    description: "Reach World",
     images: [
       {
         url: `${baseUrl}/og-image.jpg`,
@@ -61,14 +60,14 @@ export const metadata: Metadata = {
         width: 1024,
         height: 1024,
         type: "image/jpeg",
-        alt: "Reach World Digital Business Cards",
+        alt: "Reach World",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "Reach World — Digital Business Cards",
-    description: "Connect instantly with Reach World NFC Smart Business Cards.",
+    title: "Reach World",
+    description: "Reach World",
     images: [`${baseUrl}/og-image.jpg`],
   },
   icons: {

@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectToDatabase } from "@/lib/db";
 import Card from "@/models/Card";
+import { BIO_CHANNEL_DEFS } from "@/lib/bio-defaults";
 
 export const runtime = "nodejs";
 
 // In-memory rate limiting map: ip -> { count, resetTime }
 const rateLimitMap = new Map<string, { count: number; resetTime: number }>();
 
-function isRateLimited(ip: string, limit = 60, windowMs = 60000): boolean {
+function isRateLimited(ip: string, limit = 120, windowMs = 60000): boolean {
   const now = Date.now();
   const record = rateLimitMap.get(ip);
 
@@ -36,8 +37,12 @@ if (typeof setInterval !== "undefined") {
   }, 600000);
 }
 
+const noStoreHeaders = {
+  "Cache-Control": "no-store, no-cache, must-revalidate",
+};
+
 /**
- * Pure fire-and-forget view/click counter with rate-limiting and validation
+ * Pure fire-and-forget view/click counter with exact matching and atomic fallback push.
  */
 export async function POST(req: NextRequest) {
   try {
@@ -46,38 +51,44 @@ export async function POST(req: NextRequest) {
       req.headers.get("x-real-ip") ||
       "127.0.0.1";
 
-    if (isRateLimited(clientIp, 60, 60000)) {
-      return NextResponse.json({ error: "Too many requests" }, { status: 429 });
+    if (isRateLimited(clientIp, 120, 60000)) {
+      return NextResponse.json({ error: "Too many requests" }, { status: 429, headers: noStoreHeaders });
     }
 
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== "object") {
-      return NextResponse.json({ error: "Invalid payload" }, { status: 400 });
+      return NextResponse.json({ error: "Invalid payload" }, { status: 400, headers: noStoreHeaders });
     }
 
     const { slug, cardId, type, linkId, icon } = body;
 
     if (!slug && !cardId) {
-      return NextResponse.json({ error: "Missing identifier" }, { status: 400 });
+      return NextResponse.json({ error: "Missing identifier" }, { status: 400, headers: noStoreHeaders });
     }
 
-    // Sanitize identifier
-    const cleanSlug = typeof slug === "string" ? slug.trim().slice(0, 50) : null;
     const cleanCardId = typeof cardId === "string" ? cardId.trim().slice(0, 50) : null;
+    const cleanSlug = typeof slug === "string" ? slug.trim().toLowerCase().slice(0, 50) : null;
 
     await connectToDatabase();
 
-    const query: Record<string, unknown> = cleanSlug
-      ? { slug: cleanSlug }
-      : { _id: cleanCardId };
+    // Resolve query deterministically: prefer cardId, fall back to slug (including Card #2 aliases)
+    let query: Record<string, unknown> = cleanCardId
+      ? { _id: cleanCardId }
+      : { slug: cleanSlug };
+
+    if (!cleanCardId && (cleanSlug === "2" || cleanSlug === "rw-02-ey39")) {
+      query = { $or: [{ slug: cleanSlug }, { cardNumber: 2 }] };
+    }
+
+    let tracked = false;
 
     if (type === "view") {
-      await Card.updateOne(query, { $inc: { views: 1 }, $set: { lastTappedAt: new Date() } });
-    } else if (type === "vcard" || type === "save_contact" || icon === "vcard") {
-      await Card.updateOne(query, { $inc: { vcardClicks: 1 } });
+      const res = await Card.updateOne(
+        { ...query, isActive: true },
+        { $inc: { views: 1 }, $set: { lastTappedAt: new Date() } }
+      );
+      tracked = res.matchedCount > 0;
     } else if (type === "click") {
-      let updated = false;
-
       // 1. Try updating by subdocument _id if provided
       if (linkId && typeof linkId === "string") {
         const cleanLinkId = linkId.trim().slice(0, 50);
@@ -85,21 +96,45 @@ export async function POST(req: NextRequest) {
           { ...query, "links._id": cleanLinkId } as any,
           { $inc: { "links.$.clicks": 1 } }
         );
-        if (res.matchedCount > 0) updated = true;
+        if (res.matchedCount > 0) tracked = true;
       }
 
-      // 2. If not matched by _id or no _id provided, match by icon
-      if (!updated && icon && typeof icon === "string") {
-        const cleanIcon = icon.trim().slice(0, 30);
-        await Card.updateOne(
+      // 2. Match by canonical icon key if not matched by _id
+      if (!tracked && icon && typeof icon === "string") {
+        const cleanIcon = icon.trim().slice(0, 40);
+        const res = await Card.updateOne(
           { ...query, "links.icon": cleanIcon } as any,
           { $inc: { "links.$.clicks": 1 } }
         );
+        if (res.matchedCount > 0) tracked = true;
+
+        // 3. Auto-heal: if this card document doesn't have the Bio channel entry yet, push it with clicks: 1
+        if (!tracked) {
+          const def = BIO_CHANNEL_DEFS.find((d) => d.icon === cleanIcon);
+          if (def) {
+            const pushRes = await Card.updateOne(
+              query,
+              {
+                $push: {
+                  links: {
+                    title: def.title,
+                    subtitle: def.subtitle,
+                    url: def.url,
+                    icon: def.icon,
+                    isActive: true,
+                    clicks: 1,
+                  },
+                },
+              } as any
+            );
+            if (pushRes.matchedCount > 0) tracked = true;
+          }
+        }
       }
     }
 
-    return NextResponse.json({ success: true });
-  } catch (err: any) {
-    return NextResponse.json({ success: false, error: "Internal error" }, { status: 500 });
+    return NextResponse.json({ success: true, tracked }, { headers: noStoreHeaders });
+  } catch {
+    return NextResponse.json({ success: false, error: "Internal error" }, { status: 500, headers: noStoreHeaders });
   }
 }

@@ -59,7 +59,7 @@ export default function KPICards({ analytics }: KPICardsProps) {
         </div>
         <div className="flex items-baseline gap-2 mb-1">
           <span className="text-3xl font-extrabold tracking-tight text-[#0F172A]">
-            {analytics.tapThroughRate > 0 ? analytics.tapThroughRate : 0}
+            {(analytics.totalClicks ?? 0).toLocaleString()}
           </span>
           <span className="text-xs text-sky-700 bg-sky-50 px-2 py-0.5 rounded-md border border-sky-200/70 font-semibold font-mono">
             Clicks

@@ -34,11 +34,11 @@ export default function DashboardPage() {
   const { currentView, setCurrentView, analyticsCardId, setAnalyticsCardId, openAnalytics } = useDashboardNav();
   const [allCards, setAllCards] = useState<CardListItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [departments, setDepartments] = useState<string[]>([]);
+  const [countries, setCountries] = useState<string[]>([]);
 
   // Search & Filter state
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedDept, setSelectedDept] = useState("all");
+  const [selectedCountry, setSelectedCountry] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [modeFilter, setModeFilter] = useState("all"); // 'all' | 'profile' | 'redirect'
   const [viewMode, setViewMode] = useState<"table" | "rack">("table"); // Table vs Visual NFC Rack
@@ -48,6 +48,7 @@ export default function DashboardPage() {
     totalCards: 50,
     totalActive: 50,
     totalTaps: 0,
+    totalClicks: 0,
     totalCustomLinks: 0,
     totalProfiles: 50,
     topPerformer: null,
@@ -68,7 +69,7 @@ export default function DashboardPage() {
     try {
       const res = await getDashboardData();
       setAllCards(res.cards);
-      setDepartments(res.departments);
+      setCountries(res.countries || []);
       setAnalytics(res.analytics);
     } catch (err) {
       console.error("Error loading dashboard data:", err);
@@ -79,6 +80,11 @@ export default function DashboardPage() {
 
   useEffect(() => {
     loadData();
+    const handleFocus = () => {
+      loadData();
+    };
+    window.addEventListener("focus", handleFocus);
+    return () => window.removeEventListener("focus", handleFocus);
   }, []);
 
   // INSTANT in-memory filtering (0 milliseconds response time on every click)
@@ -91,16 +97,14 @@ export default function DashboardPage() {
       result = result.filter((c) => {
         if (cleanNum && String(c.cardNumber) === cleanNum) return true;
         if (cleanNum && c.slug.toLowerCase() === cleanNum) return true;
-        if (c.name.toLowerCase().includes(q)) return true;
-        if (c.jobTitle?.toLowerCase().includes(q)) return true;
-        if (c.department?.toLowerCase().includes(q)) return true;
+        if (c.country?.toLowerCase().includes(q)) return true;
         if (c.redirectUrl?.toLowerCase().includes(q)) return true;
         return false;
       });
     }
 
-    if (selectedDept !== "all") {
-      result = result.filter((c) => c.department === selectedDept);
+    if (selectedCountry !== "all") {
+      result = result.filter((c) => c.country === selectedCountry);
     }
 
     if (statusFilter === "active") {
@@ -116,7 +120,7 @@ export default function DashboardPage() {
     }
 
     return result;
-  }, [allCards, searchQuery, selectedDept, statusFilter, modeFilter]);
+  }, [allCards, searchQuery, selectedCountry, statusFilter, modeFilter]);
 
   const handleEdit = (card: CardListItem) => {
     setEditingCard(card);
@@ -229,7 +233,7 @@ export default function DashboardPage() {
                 <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
                   type="text"
-                  placeholder="Search cards by slot, employee, or link..."
+                  placeholder="Search cards by slot, country, or link..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="w-full pl-9 pr-4 py-2 text-xs rounded-xl border border-slate-200 focus:border-slate-800 focus:bg-white focus:outline-none transition-all bg-slate-50 text-slate-900 placeholder:text-slate-400 font-medium"
@@ -281,14 +285,14 @@ export default function DashboardPage() {
                 ]}
               />
 
-              {/* Modern Department Dropdown */}
-              {departments.length > 0 && (
+              {/* Modern Country Dropdown */}
+              {countries.length > 0 && (
                 <ModernDropdown
-                  value={selectedDept}
-                  onChange={setSelectedDept}
+                  value={selectedCountry}
+                  onChange={setSelectedCountry}
                   options={[
-                    { value: "all", label: "All Departments" },
-                    ...departments.map((dept) => ({ value: dept, label: dept })),
+                    { value: "all", label: "All Countries" },
+                    ...countries.map((country) => ({ value: country, label: country })),
                   ]}
                   searchable
                 />
@@ -312,6 +316,7 @@ export default function DashboardPage() {
                 onEditCard={handleEdit}
                 onOpenPreview={(card) => setPreviewCard(card)}
                 onOpenAnalytics={(card) => openAnalytics(card._id)}
+                onToggleSuccess={() => loadData()}
                 onResetSuccess={() => loadData()}
               />
             ) : (
@@ -322,9 +327,6 @@ export default function DashboardPage() {
                     <h3 className="text-sm font-bold text-slate-900">
                       50 Physical NFC Cards Rack
                     </h3>
-                    <p className="text-xs text-slate-500">
-                      Click any card slot to inspect or test its destination.
-                    </p>
                   </div>
                   <span className="text-xs font-bold text-[#0F172A] bg-slate-100 px-3 py-1.5 rounded-xl border border-slate-200 font-mono">
                     Slots 01 – 50
@@ -360,11 +362,11 @@ export default function DashboardPage() {
                         </div>
 
                         <div className="my-1 min-w-0">
-                          <h4 className="font-bold text-xs text-slate-900 truncate" title={card.name}>
-                            {card.name}
+                          <h4 className="font-bold text-xs text-slate-900 truncate" title={card.country || "Unassigned"}>
+                            {card.country || "Unassigned"}
                           </h4>
                           <p className="text-[10px] text-slate-500 truncate">
-                            {isRedirect ? "Custom Link" : card.jobTitle || "Digital Profile"}
+                            {isRedirect ? "Custom Link" : "Bio Profile"}
                           </p>
                         </div>
 
@@ -402,20 +404,12 @@ export default function DashboardPage() {
             ? {
                 cardNumber: previewCard.cardNumber,
                 name: previewCard.name,
-                jobTitle: previewCard.jobTitle,
-                department: previewCard.department,
-                headline: previewCard.headline,
-                location: previewCard.location,
-                avatarUrl: previewCard.avatarUrl,
-                themeColor: previewCard.themeColor,
-                phone: previewCard.phone,
-                email: previewCard.email,
+                country: previewCard.country,
                 mode: previewCard.mode,
                 redirectUrl: previewCard.redirectUrl,
                 isActive: previewCard.isActive,
                 slug: previewCard.slug,
                 views: previewCard.views,
-                vcardClicks: previewCard.vcardClicks,
                 links: previewCard.links,
               }
             : null
