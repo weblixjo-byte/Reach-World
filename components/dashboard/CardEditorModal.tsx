@@ -1,9 +1,20 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
-import { X, ExternalLink, Check, ChevronDown } from "lucide-react";
+import {
+  X,
+  ExternalLink,
+  Globe,
+  MapPin,
+  RotateCcw,
+  Star,
+  AlertCircle,
+  Link2,
+  MousePointerClick,
+} from "lucide-react";
 import { CardFormData } from "@/actions/card-actions";
 import { CardModeType } from "@/models/Card";
+import { SocialIcon } from "@/components/icons/SocialIcons";
 import { normalizeRedirectUrl } from "@/lib/url-utils";
 import {
   BIO_CHANNEL_DEFS,
@@ -47,35 +58,23 @@ function normalizeChannelUrl(raw: string): string {
   return `https://${trimmed}`;
 }
 
-function getPlatformName(platform: string): string {
+function getPlatformShortLabel(kind: EditableChannelState["kind"], platform: string): string {
+  if (kind === "review") return "Google Review";
   switch (platform) {
     case "facebook":
       return "Facebook";
     case "instagram":
       return "Instagram";
     case "x":
-      return "X";
+      return "X (Twitter)";
     case "youtube":
       return "YouTube";
     case "linkedin":
       return "LinkedIn";
     case "website":
-      return "Website";
+      return "Official Website";
     default:
       return platform;
-  }
-}
-
-function formatCompactUrl(url: string): string {
-  const clean = (url || "").trim();
-  if (!clean) return "Not set";
-  try {
-    const parsed = new URL(clean.startsWith("http") ? clean : `https://${clean}`);
-    const path = parsed.pathname === "/" ? "" : parsed.pathname;
-    const text = `${parsed.host}${path}`;
-    return text.length > 34 ? `${text.slice(0, 32)}…` : text;
-  } catch {
-    return clean.length > 34 ? `${clean.slice(0, 32)}…` : clean;
   }
 }
 
@@ -101,15 +100,14 @@ export default function CardEditorModal({
   const [country, setCountry] = useState<SupportedCountry>(() =>
     initialData?.country?.trim().toLowerCase() === "egypt" ? "Egypt" : "Jordan"
   );
+  const [countryDirty, setCountryDirty] = useState(false);
 
   const [draftReviews, setDraftReviews] = useState<CountryReviewSettings>(
     () => countryReviews || DEFAULT_COUNTRY_REVIEWS
   );
   const [reviewsDirty, setReviewsDirty] = useState(false);
-  const [editingReviews, setEditingReviews] = useState(false);
 
-  const [socialOpen, setSocialOpen] = useState(false);
-  const [activeSocialTab, setActiveSocialTab] = useState<BioBrandType>("rre");
+  const [activeBrandTab, setActiveBrandTab] = useState<BioBrandType>("rre");
   const [channelsDirty, setChannelsDirty] = useState(false);
 
   const [slugVal, setSlugVal] = useState(() => {
@@ -149,17 +147,13 @@ export default function CardEditorModal({
     setMode(initialData?.mode || "profile");
     setRedirectUrl(initialData?.redirectUrl || "");
     setCountry(initCountry);
+    setCountryDirty(false);
     setDraftReviews({
       Jordan: { ...baseReviews.Jordan },
       Egypt: { ...baseReviews.Egypt },
     });
     setReviewsDirty(false);
-    setEditingReviews(
-      !baseReviews[initCountry]?.rreReview?.trim() ||
-        !baseReviews[initCountry]?.riReview?.trim()
-    );
-    setSocialOpen(false);
-    setActiveSocialTab("rre");
+    setActiveBrandTab("rre");
     setChannelsDirty(false);
     setErrorMsg("");
 
@@ -183,12 +177,6 @@ export default function CardEditorModal({
 
   const activeCountry: SupportedCountry = country === "Egypt" ? "Egypt" : "Jordan";
   const currentCountryReviews = draftReviews[activeCountry];
-
-  const handleSelectCountry = (nextCountry: SupportedCountry) => {
-    setCountry(nextCountry);
-    const rev = draftReviews[nextCountry];
-    setEditingReviews(!rev?.rreReview?.trim() || !rev?.riReview?.trim());
-  };
 
   const buildLinksPayload = (list: EditableChannelState[]) =>
     list.map((ch) => {
@@ -243,17 +231,36 @@ export default function CardEditorModal({
     isCardActive,
   ]);
 
-  const visibleSocialChannels = useMemo(
-    () =>
-      channels.filter(
-        (c) => c.brand === activeSocialTab && c.kind !== "review"
-      ),
-    [channels, activeSocialTab]
-  );
+  const rreChannels = useMemo(() => channels.filter((c) => c.brand === "rre"), [channels]);
+  const riChannels = useMemo(() => channels.filter((c) => c.brand === "ri"), [channels]);
+  const rwChannels = useMemo(() => channels.filter((c) => c.brand === "rw"), [channels]);
+
+  const visibleChannels = useMemo(() => {
+    if (activeBrandTab === "rre") return rreChannels;
+    if (activeBrandTab === "ri") return riChannels;
+    return rwChannels;
+  }, [activeBrandTab, rreChannels, riChannels, rwChannels]);
 
   if (!isOpen) return null;
 
   const updateChannelUrl = (icon: BioChannelKey, url: string) => {
+    if (icon === "rre_review") {
+      setReviewsDirty(true);
+      setDraftReviews((prev) => ({
+        ...prev,
+        [activeCountry]: { ...prev[activeCountry], rreReview: url },
+      }));
+      return;
+    }
+    if (icon === "ri_review") {
+      setReviewsDirty(true);
+      setDraftReviews((prev) => ({
+        ...prev,
+        [activeCountry]: { ...prev[activeCountry], riReview: url },
+      }));
+      return;
+    }
+
     setChannelsDirty(true);
     setChannels((prev) =>
       prev.map((ch) => (ch.icon === icon ? { ...ch, url } : ch))
@@ -267,15 +274,32 @@ export default function CardEditorModal({
     );
   };
 
-  const updateCountryReviewUrl = (field: "rreReview" | "riReview", val: string) => {
-    setReviewsDirty(true);
-    setDraftReviews((prev) => ({
-      ...prev,
-      [activeCountry]: {
-        ...prev[activeCountry],
-        [field]: val,
-      },
-    }));
+  const handleResetDefaults = () => {
+    setChannelsDirty(true);
+    if (activeCountry === "Jordan") {
+      setReviewsDirty(true);
+      setDraftReviews((prev) => ({
+        ...prev,
+        Jordan: { ...DEFAULT_COUNTRY_REVIEWS.Jordan },
+      }));
+    }
+    setChannels((prev) =>
+      BIO_CHANNEL_DEFS.map((def) => {
+        const existing = prev.find((c) => c.icon === def.icon);
+        return {
+          _id: existing?._id,
+          icon: def.icon,
+          brand: def.brand,
+          kind: def.kind,
+          platform: def.platform,
+          title: def.title,
+          subtitle: def.subtitle,
+          url: def.url,
+          isActive: true,
+          clicks: existing?.clicks || 0,
+        };
+      })
+    );
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -283,7 +307,7 @@ export default function CardEditorModal({
     setErrorMsg("");
 
     if (mode === "redirect" && !redirectUrl.trim()) {
-      setErrorMsg("Enter a destination URL.");
+      setErrorMsg("Enter a destination URL for Custom Link mode.");
       return;
     }
 
@@ -302,15 +326,20 @@ export default function CardEditorModal({
         };
         const savedReviews = await onSaveCountryReviews(cleanSettings);
         if (!savedReviews) {
-          setErrorMsg("Failed to save Google Maps links.");
+          setErrorMsg("Failed to save unified Google Maps review links.");
           return;
         }
       }
 
       const hasSavedLinks = Boolean(initialData?.links && initialData.links.length > 0);
+      const effectiveCountry =
+        mode === "profile" || countryDirty
+          ? activeCountry
+          : initialData?.country || "";
+
       const payload: CardFormData = {
         name: `Card #${paddedSlot}`,
-        country: activeCountry,
+        country: effectiveCountry,
         jobTitle: "",
         department: "",
         headline: "",
@@ -327,347 +356,402 @@ export default function CardEditorModal({
 
       const res = await onSave(payload, initialData?._id);
       if (typeof res === "object" && !res.success) {
-        setErrorMsg(res.error || "Failed to save.");
+        setErrorMsg(res.error || "Failed to save card configuration.");
         return;
       }
       if (res === false) {
-        setErrorMsg("Failed to save.");
+        setErrorMsg("Failed to save card configuration.");
         return;
       }
       onClose();
     } catch (err: any) {
-      setErrorMsg(err?.message || "Unexpected error.");
+      setErrorMsg(err?.message || "Unexpected error while saving.");
     } finally {
       setSaving(false);
     }
   };
 
+  const brandTabs: {
+    key: BioBrandType;
+    label: string;
+    dotColor: string;
+    activeCount: number;
+    totalCount: number;
+  }[] = [
+    {
+      key: "rre",
+      label: "Reach Real Estate",
+      dotColor: "#DCC263",
+      activeCount: rreChannels.filter((c) => c.isActive).length,
+      totalCount: rreChannels.length,
+    },
+    {
+      key: "ri",
+      label: "Reach Immigration",
+      dotColor: "#6F1D46",
+      activeCount: riChannels.filter((c) => c.isActive).length,
+      totalCount: riChannels.length,
+    },
+    {
+      key: "rw",
+      label: "Website",
+      dotColor: "#0A192F",
+      activeCount: rwChannels.filter((c) => c.isActive).length,
+      totalCount: rwChannels.length,
+    },
+  ];
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-sm"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="relative w-full max-w-[440px] max-h-[86vh] flex flex-col rounded-2xl bg-white border border-neutral-200 shadow-[0_20px_50px_-12px_rgba(0,0,0,0.22)] overflow-hidden">
+      <div className="relative w-full max-w-[660px] max-h-[88vh] flex flex-col rounded-2xl bg-white border border-slate-200/90 shadow-[0_24px_60px_-15px_rgba(10,25,47,0.28)] overflow-hidden">
         {/* Header */}
-        <div className="shrink-0 px-6 py-4 border-b border-neutral-100 flex items-center justify-between">
+        <div className="shrink-0 bg-white border-b border-slate-200/80 px-6 py-4 flex items-center justify-between">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="text-sm font-semibold text-neutral-950 tracking-tight">
+            <span className="px-2.5 py-1 rounded-lg bg-[#0A192F] text-white font-mono text-xs font-bold shrink-0">
               Card #{paddedSlot}
             </span>
-            <span className="text-xs font-mono text-neutral-400 truncate">
+            <span className="font-mono text-xs text-slate-500 truncate">
               /{slugVal}
+            </span>
+            <span
+              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold border shrink-0 ${
+                isCardActive
+                  ? "bg-emerald-50 text-emerald-700 border-emerald-200/80"
+                  : "bg-rose-50 text-rose-700 border-rose-200/80"
+              }`}
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  isCardActive ? "bg-emerald-500" : "bg-rose-500"
+                }`}
+              />
+              {isCardActive ? "Active" : "Paused"}
             </span>
           </div>
 
           <button
             type="button"
             onClick={onClose}
-            className="w-7 h-7 rounded-lg text-neutral-400 hover:text-neutral-950 hover:bg-neutral-100 flex items-center justify-center transition-colors cursor-pointer"
-            aria-label="Close"
+            className="w-8 h-8 rounded-lg text-slate-400 hover:text-slate-800 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer"
+            aria-label="Close modal"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
+        {/* Form Wrapping Body + Sticky Footer */}
         <form onSubmit={handleSubmit} className="flex-1 min-h-0 flex flex-col">
-          {/* Body */}
-          <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
+          {/* Scrollable Body */}
+          <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5 bg-[#F8FAFC]">
             {errorMsg && (
-              <div className="text-xs text-neutral-900 bg-neutral-100 border border-neutral-300 rounded-xl px-3.5 py-2.5 font-medium">
-                {errorMsg}
+              <div className="flex items-center gap-2 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{errorMsg}</span>
               </div>
             )}
 
-            {/* Mode Segmented Control */}
-            <div className="space-y-2">
-              <label className="block text-[11px] font-medium text-neutral-500">
-                Mode
-              </label>
-              <div className="p-1 rounded-xl bg-neutral-100 grid grid-cols-2 gap-1">
-                <button
-                  type="button"
-                  onClick={() => setMode("profile")}
-                  className={`h-8 rounded-lg text-xs transition-all cursor-pointer ${
-                    mode === "profile"
-                      ? "bg-white text-neutral-950 shadow-[0_1px_2px_rgba(0,0,0,0.08)] font-semibold"
-                      : "text-neutral-500 hover:text-neutral-900 font-medium"
-                  }`}
-                >
-                  Bio
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMode("redirect")}
-                  className={`h-8 rounded-lg text-xs transition-all cursor-pointer ${
-                    mode === "redirect"
-                      ? "bg-white text-neutral-950 shadow-[0_1px_2px_rgba(0,0,0,0.08)] font-semibold"
-                      : "text-neutral-500 hover:text-neutral-900 font-medium"
-                  }`}
-                >
-                  Redirect
-                </button>
+            {/* Core Settings Card */}
+            <div className="rounded-2xl bg-white border border-slate-200/80 p-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {/* Mode Switcher */}
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">
+                  MODE
+                </label>
+                <div className="h-10 p-1 rounded-xl bg-slate-100/90 border border-slate-200/80 grid grid-cols-2 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setMode("profile")}
+                    className={`flex items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                      mode === "profile"
+                        ? "bg-[#0A192F] text-white shadow-xs"
+                        : "text-slate-600 hover:text-[#0F172A]"
+                    }`}
+                  >
+                    <Globe className="w-3.5 h-3.5" />
+                    Bio Profile
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMode("redirect")}
+                    className={`flex items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                      mode === "redirect"
+                        ? "bg-[#0A192F] text-white shadow-xs"
+                        : "text-slate-600 hover:text-[#0F172A]"
+                    }`}
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    Custom Link
+                  </button>
+                </div>
+              </div>
+
+              {/* Country Segmented Selector: Jordan / Egypt Only */}
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">
+                  COUNTRY
+                </label>
+                <div className="h-10 p-1 rounded-xl bg-slate-100/90 border border-slate-200/80 grid grid-cols-2 gap-1">
+                  {SUPPORTED_COUNTRIES.map((item) => {
+                    const selected = activeCountry === item;
+                    return (
+                      <button
+                        key={item}
+                        type="button"
+                        onClick={() => {
+                          setCountry(item);
+                          setCountryDirty(true);
+                        }}
+                        className={`flex items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                          selected
+                            ? "bg-[#0A192F] text-white shadow-xs"
+                            : "text-slate-600 hover:text-[#0F172A]"
+                        }`}
+                      >
+                        {selected && <MapPin className="w-3.5 h-3.5" />}
+                        <span>{item}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
 
             {mode === "redirect" ? (
-              <div className="space-y-2">
-                <label className="block text-[11px] font-medium text-neutral-500">
-                  Destination
+              <div className="rounded-2xl bg-white border border-slate-200/80 p-5 space-y-3">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  DESTINATION URL
                 </label>
                 <div className="relative flex items-center">
+                  <Link2 className="w-4 h-4 text-slate-400 absolute left-3.5 pointer-events-none" />
                   <input
                     type="text"
                     value={redirectUrl}
                     onChange={(e) => setRedirectUrl(e.target.value)}
-                    placeholder="https://www.reachworld.com"
-                    className={`w-full h-10 px-3.5 rounded-xl bg-white border border-neutral-200 focus:border-neutral-950 focus:outline-none text-xs font-mono text-neutral-950 placeholder:text-neutral-400 transition-colors ${
-                      redirectUrl.trim() ? "pr-10" : ""
+                    placeholder="https://www.reachworld.com/..."
+                    className={`w-full h-11 pl-10 rounded-xl bg-slate-50/80 focus:bg-white border border-slate-200/90 focus:border-[#0A192F] focus:ring-2 focus:ring-[#0A192F]/10 text-xs font-mono text-[#0F172A] placeholder:text-slate-400 focus:outline-none transition-all ${
+                      redirectUrl.trim() ? "pr-16" : "pr-4"
                     }`}
                   />
                   {redirectUrl.trim() && (
-                    <a
-                      href={normalizeChannelUrl(redirectUrl)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="absolute right-2.5 p-1 rounded-lg text-neutral-400 hover:text-neutral-950 transition-colors"
-                      title="Open"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
+                    <div className="absolute right-2.5 flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setRedirectUrl("")}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                        aria-label="Clear destination URL"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                      <a
+                        href={normalizeChannelUrl(redirectUrl)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-[#0A192F] hover:bg-slate-100 transition-colors"
+                        title="Open URL"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    </div>
                   )}
                 </div>
               </div>
             ) : (
-              <>
-                {/* Country Selection: Jordan & Egypt Only */}
-                <div className="space-y-2">
-                  <label className="block text-[11px] font-medium text-neutral-500">
-                    Country
-                  </label>
-                  <div className="grid grid-cols-2 gap-2.5">
-                    {SUPPORTED_COUNTRIES.map((item) => {
-                      const selected = activeCountry === item;
-                      return (
-                        <button
-                          key={item}
-                          type="button"
-                          onClick={() => handleSelectCountry(item)}
-                          className={`h-10 px-3.5 rounded-xl border text-xs font-medium flex items-center justify-between transition-all cursor-pointer ${
-                            selected
-                              ? "bg-neutral-950 text-white border-neutral-950"
-                              : "bg-white text-neutral-700 border-neutral-200 hover:border-neutral-400 hover:text-neutral-950"
+              <div className="rounded-2xl bg-white border border-slate-200/80 overflow-hidden">
+                {/* Brand Tab Bar */}
+                <div className="px-3 py-2.5 bg-slate-50/80 border-b border-slate-200/80 flex items-center gap-1.5 overflow-x-auto">
+                  {brandTabs.map((tab) => {
+                    const isTabActive = activeBrandTab === tab.key;
+                    return (
+                      <button
+                        key={tab.key}
+                        type="button"
+                        onClick={() => setActiveBrandTab(tab.key)}
+                        className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
+                          isTabActive
+                            ? "bg-white text-[#0A192F] border border-slate-200/90 shadow-2xs"
+                            : "text-slate-500 hover:text-[#0F172A] hover:bg-white/60 border border-transparent"
+                        }`}
+                      >
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ backgroundColor: tab.dotColor }}
+                        />
+                        <span>{tab.label}</span>
+                        <span
+                          className={`text-[10px] font-mono px-1.5 py-0.5 rounded-md ${
+                            isTabActive
+                              ? "bg-slate-100 text-slate-700"
+                              : "bg-slate-200/70 text-slate-500"
                           }`}
                         >
-                          <span>{item}</span>
-                          {selected && <Check className="w-3.5 h-3.5 shrink-0" />}
-                        </button>
-                      );
-                    })}
-                  </div>
+                          {tab.activeCount}/{tab.totalCount}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
 
-                {/* Unified Google Maps Review Links for Selected Country */}
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-medium text-neutral-500">
-                      Google Maps · {activeCountry}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setEditingReviews((v) => !v)}
-                      className="text-[11px] font-medium text-neutral-900 hover:underline underline-offset-2 cursor-pointer"
-                    >
-                      {editingReviews ? "Done" : "Edit"}
-                    </button>
-                  </div>
+                {/* Single-Column Full-Width Channel List */}
+                <div className="divide-y divide-slate-100">
+                  {visibleChannels.map((ch) => {
+                    const isReview = ch.kind === "review";
+                    const channelUrl =
+                      ch.icon === "rre_review"
+                        ? currentCountryReviews.rreReview
+                        : ch.icon === "ri_review"
+                        ? currentCountryReviews.riReview
+                        : ch.url;
+                    const def = BIO_CHANNEL_DEFS.find((d) => d.icon === ch.icon);
+                    const displayHandle = extractDisplayHandle(
+                      channelUrl,
+                      def?.subtitle || ch.subtitle,
+                      ch.platform
+                    );
+                    const clicks = ch.clicks || 0;
+                    const shortTitle = getPlatformShortLabel(ch.kind, ch.platform);
 
-                  {editingReviews ? (
-                    <div className="space-y-3 rounded-xl border border-neutral-200 p-3.5">
-                      <div className="space-y-1.5">
-                        <label className="block text-[11px] font-medium text-neutral-600">
-                          Reach Real Estate
-                        </label>
-                        <input
-                          type="text"
-                          value={currentCountryReviews.rreReview}
-                          onChange={(e) => updateCountryReviewUrl("rreReview", e.target.value)}
-                          placeholder="https://g.page/r/..."
-                          className="w-full h-9 px-3 rounded-xl bg-white border border-neutral-200 focus:border-neutral-950 focus:outline-none text-xs font-mono text-neutral-950 placeholder:text-neutral-400 transition-colors"
-                        />
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <label className="block text-[11px] font-medium text-neutral-600">
-                          Reach Immigration
-                        </label>
-                        <input
-                          type="text"
-                          value={currentCountryReviews.riReview}
-                          onChange={(e) => updateCountryReviewUrl("riReview", e.target.value)}
-                          placeholder="https://g.page/r/..."
-                          className="w-full h-9 px-3 rounded-xl bg-white border border-neutral-200 focus:border-neutral-950 focus:outline-none text-xs font-mono text-neutral-950 placeholder:text-neutral-400 transition-colors"
-                        />
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="rounded-xl border border-neutral-200 divide-y divide-neutral-100">
-                      <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
-                        <span className="text-xs font-medium text-neutral-900 shrink-0">
-                          Reach Real Estate
-                        </span>
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="text-[11px] font-mono text-neutral-400 truncate">
-                            {formatCompactUrl(currentCountryReviews.rreReview)}
-                          </span>
-                          {currentCountryReviews.rreReview.trim() && (
-                            <a
-                              href={normalizeChannelUrl(currentCountryReviews.rreReview)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="text-neutral-400 hover:text-neutral-950 shrink-0"
-                              title="Open"
-                            >
-                              <ExternalLink className="w-3 h-3" />
-                            </a>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
-                        <span className="text-xs font-medium text-neutral-900 shrink-0">
-                          Reach Immigration
-                        </span>
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="text-[11px] font-mono text-neutral-400 truncate">
-                            {formatCompactUrl(currentCountryReviews.riReview)}
-                          </span>
-                          {currentCountryReviews.riReview.trim() && (
-                            <a
-                              href={normalizeChannelUrl(currentCountryReviews.riReview)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="text-neutral-400 hover:text-neutral-950 shrink-0"
-                              title="Open"
-                            >
-                              <ExternalLink className="w-3 h-3" />
-                            </a>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* Collapsed Disclosure: Social links */}
-                <div className="pt-2 border-t border-neutral-100">
-                  <button
-                    type="button"
-                    onClick={() => setSocialOpen((v) => !v)}
-                    className="w-full flex items-center justify-between py-1 text-xs font-medium text-neutral-500 hover:text-neutral-950 transition-colors cursor-pointer"
-                  >
-                    <span>Social links</span>
-                    <ChevronDown
-                      className={`w-4 h-4 transition-transform duration-150 ${
-                        socialOpen ? "rotate-180 text-neutral-950" : ""
-                      }`}
-                    />
-                  </button>
-
-                  {socialOpen && (
-                    <div className="mt-3 space-y-3">
-                      {/* Minimal Monochrome Underline Tabs */}
-                      <div className="flex items-center gap-5 border-b border-neutral-200">
-                        {(
-                          [
-                            { key: "rre", label: "Real Estate" },
-                            { key: "ri", label: "Immigration" },
-                            { key: "rw", label: "Website" },
-                          ] as const
-                        ).map((t) => {
-                          const active = activeSocialTab === t.key;
-                          return (
-                            <button
-                              key={t.key}
-                              type="button"
-                              onClick={() => setActiveSocialTab(t.key)}
-                              className={`pb-2 text-xs transition-colors cursor-pointer border-b-2 -mb-px ${
-                                active
-                                  ? "border-neutral-950 text-neutral-950 font-semibold"
-                                  : "border-transparent text-neutral-400 hover:text-neutral-800 font-medium"
+                    return (
+                      <div
+                        key={ch.icon}
+                        className={`px-4 py-3.5 transition-colors ${
+                          ch.isActive ? "bg-white" : "bg-slate-50/50"
+                        }`}
+                      >
+                        {/* Top Row */}
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span
+                              className={`w-8 h-8 rounded-lg bg-[#0A192F] flex items-center justify-center shrink-0 transition-opacity ${
+                                ch.isActive ? "opacity-100" : "opacity-50"
                               }`}
                             >
-                              {t.label}
-                            </button>
-                          );
-                        })}
-                      </div>
+                              {isReview ? (
+                                <Star className="w-4 h-4 fill-amber-300 text-amber-300" />
+                              ) : (
+                                <SocialIcon type={ch.platform} className="w-4 h-4 text-white" />
+                              )}
+                            </span>
 
-                      {/* Clean Single-Column Channel List */}
-                      <div className="divide-y divide-neutral-100 rounded-xl border border-neutral-200">
-                        {visibleSocialChannels.map((ch) => (
-                          <div key={ch.icon} className="px-3.5 py-2.5 space-y-2">
-                            <div className="flex items-center justify-between gap-3">
+                            <div className="min-w-0 flex items-center gap-2 flex-wrap">
                               <span
-                                className={`text-xs font-medium ${
-                                  ch.isActive ? "text-neutral-900" : "text-neutral-400"
+                                className={`text-xs font-bold ${
+                                  ch.isActive ? "text-[#0F172A]" : "text-slate-400"
                                 }`}
                               >
-                                {getPlatformName(ch.platform)}
+                                {shortTitle}
                               </span>
-
-                              <button
-                                type="button"
-                                onClick={() => toggleChannelActive(ch.icon)}
-                                aria-label={`Toggle ${ch.platform}`}
-                                className={`relative inline-flex h-4.5 w-8 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-150 ${
-                                  ch.isActive ? "bg-neutral-900" : "bg-neutral-200"
-                                }`}
-                              >
-                                <span
-                                  className={`pointer-events-none inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-2xs transition duration-150 ${
-                                    ch.isActive ? "translate-x-3.5" : "translate-x-0"
-                                  }`}
-                                />
-                              </button>
+                              {isReview ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-[10px] font-bold text-[#0A192F]">
+                                  <MapPin className="w-2.5 h-2.5" />
+                                  {activeCountry}
+                                </span>
+                              ) : (
+                                displayHandle && (
+                                  <span className="text-[11px] font-mono text-slate-400 truncate">
+                                    {displayHandle}
+                                  </span>
+                                )
+                              )}
                             </div>
+                          </div>
 
-                            {ch.isActive && (
-                              <input
-                                type="text"
-                                value={ch.url}
-                                onChange={(e) => updateChannelUrl(ch.icon, e.target.value)}
-                                placeholder="https://..."
-                                className="w-full h-8 px-2.5 rounded-lg bg-neutral-50 focus:bg-white border border-neutral-200 focus:border-neutral-950 focus:outline-none text-[11px] font-mono text-neutral-900 placeholder:text-neutral-400 transition-colors"
+                          <div className="flex items-center gap-2.5 shrink-0">
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-mono font-semibold border ${
+                                clicks > 0
+                                  ? "bg-sky-50 text-sky-700 border-sky-200/70"
+                                  : "bg-slate-100 text-slate-400 border-transparent"
+                              }`}
+                            >
+                              <MousePointerClick className="w-3 h-3" />
+                              {clicks}
+                            </span>
+
+                            <button
+                              type="button"
+                              onClick={() => toggleChannelActive(ch.icon)}
+                              aria-label={`Toggle ${shortTitle}`}
+                              className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ${
+                                ch.isActive ? "bg-emerald-600" : "bg-slate-200"
+                              }`}
+                            >
+                              <span
+                                className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow transition duration-200 ${
+                                  ch.isActive ? "translate-x-4" : "translate-x-0"
+                                }`}
                               />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* URL Input (Shown when active) */}
+                        {ch.isActive && (
+                          <div className="mt-2.5 relative flex items-center">
+                            <Link2 className="w-3.5 h-3.5 text-slate-400 absolute left-3 pointer-events-none" />
+                            <input
+                              type="text"
+                              value={channelUrl}
+                              onChange={(e) => updateChannelUrl(ch.icon, e.target.value)}
+                              placeholder={isReview ? "https://g.page/r/..." : "https://..."}
+                              className="w-full h-9 pl-9 pr-9 font-mono text-xs bg-slate-50/80 focus:bg-white border border-slate-200/90 focus:border-[#0A192F] focus:ring-2 focus:ring-[#0A192F]/10 rounded-xl text-[#0F172A] placeholder:text-slate-400 focus:outline-none transition-all"
+                            />
+                            {channelUrl.trim() && (
+                              <a
+                                href={normalizeChannelUrl(channelUrl)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="absolute right-2 p-1 rounded-lg text-slate-400 hover:text-[#0A192F] hover:bg-slate-100 transition-colors"
+                                title="Open link"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                              </a>
                             )}
                           </div>
-                        ))}
+                        )}
                       </div>
-                    </div>
-                  )}
+                    );
+                  })}
                 </div>
-              </>
+              </div>
             )}
           </div>
 
-          {/* Footer */}
-          <div className="shrink-0 px-6 py-4 border-t border-neutral-100 bg-white flex items-center justify-end gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="h-9 px-4 rounded-xl text-xs font-medium text-neutral-600 hover:text-neutral-950 hover:bg-neutral-100 transition-colors cursor-pointer"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="h-9 px-5 rounded-xl bg-neutral-950 hover:bg-neutral-800 disabled:opacity-50 text-xs font-medium text-white transition-colors cursor-pointer"
-            >
-              {saving ? "Saving..." : "Save"}
-            </button>
+          {/* Sticky Footer */}
+          <div className="shrink-0 px-6 py-3.5 bg-white border-t border-slate-200/80 flex items-center justify-between gap-3">
+            <div>
+              {mode === "profile" && (
+                <button
+                  type="button"
+                  onClick={handleResetDefaults}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:text-[#0F172A] hover:bg-slate-100 transition-colors cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Restore Defaults
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="px-5 py-2 rounded-xl bg-[#0A192F] hover:bg-[#112748] disabled:opacity-50 text-xs font-bold text-white shadow-sm transition-colors cursor-pointer"
+              >
+                {saving ? "Saving..." : "Save Changes"}
+              </button>
+            </div>
           </div>
         </form>
       </div>
