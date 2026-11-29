@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { LinkIconType, CardModeType } from "@/models/Card";
 import { SocialIcon, ReachWorldLogo } from "@/components/icons/SocialIcons";
-import { resolveBioChannels } from "@/lib/bio-defaults";
+import { CountryReviewSettings, resolveBioChannels } from "@/lib/bio-defaults";
 
 export interface PhoneCardData {
   cardNumber?: number;
@@ -49,13 +49,17 @@ export interface PhoneCardData {
 
 interface LivePhonePreviewProps {
   card: PhoneCardData;
+  countryReviews?: CountryReviewSettings;
 }
 
 export function getLinkIcon(iconType: LinkIconType | string, className = "w-4 h-4") {
   return <SocialIcon type={iconType} className={className} />;
 }
 
-export default function LivePhonePreview({ card }: LivePhonePreviewProps) {
+export default function LivePhonePreview({
+  card,
+  countryReviews,
+}: LivePhonePreviewProps) {
   const [copied, setCopied] = useState(false);
   const [activeTab, setActiveTab] = useState<"preview" | "analytics">("preview");
 
@@ -64,8 +68,8 @@ export default function LivePhonePreview({ card }: LivePhonePreviewProps) {
   const slugPath = card.slug || `${cardNumber}`;
 
   const resolvedChannels = useMemo(
-    () => resolveBioChannels(card.links),
-    [card.links]
+    () => resolveBioChannels(card.links, card.country, countryReviews),
+    [card.links, card.country, countryReviews]
   );
 
   const totalClicks = useMemo(

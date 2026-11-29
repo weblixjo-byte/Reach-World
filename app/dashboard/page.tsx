@@ -24,17 +24,26 @@ import { useDashboardNav } from "@/app/dashboard/layout";
 import {
   getDashboardData,
   updateCard,
+  updateCountryReviewSettings,
   exportCardsToCSV,
   CardListItem,
   AnalyticsSummary,
   CardFormData,
 } from "@/actions/card-actions";
+import {
+  CountryReviewSettings,
+  DEFAULT_COUNTRY_REVIEWS,
+  SUPPORTED_COUNTRIES,
+} from "@/lib/bio-defaults";
 
 export default function DashboardPage() {
   const { currentView, setCurrentView, analyticsCardId, setAnalyticsCardId, openAnalytics } = useDashboardNav();
   const [allCards, setAllCards] = useState<CardListItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [countries, setCountries] = useState<string[]>([]);
+  const [countries, setCountries] = useState<string[]>([...SUPPORTED_COUNTRIES]);
+  const [countryReviews, setCountryReviews] = useState<CountryReviewSettings>(
+    DEFAULT_COUNTRY_REVIEWS
+  );
 
   // Search & Filter state
   const [searchQuery, setSearchQuery] = useState("");
@@ -69,7 +78,13 @@ export default function DashboardPage() {
     try {
       const res = await getDashboardData();
       setAllCards(res.cards);
-      setCountries(res.countries || []);
+      const mergedCountries = Array.from(
+        new Set([...SUPPORTED_COUNTRIES, ...(res.countries || [])])
+      );
+      setCountries(mergedCountries);
+      if (res.countryReviews) {
+        setCountryReviews(res.countryReviews);
+      }
       setAnalytics(res.analytics);
     } catch (err) {
       console.error("Error loading dashboard data:", err);
@@ -132,6 +147,15 @@ export default function DashboardPage() {
     const res = await updateCard(id, data);
     if (res.success) {
       await loadData();
+      return true;
+    }
+    return false;
+  };
+
+  const handleSaveCountryReviews = async (nextSettings: CountryReviewSettings) => {
+    const res = await updateCountryReviewSettings(nextSettings);
+    if (res.success && res.settings) {
+      setCountryReviews(res.settings);
       return true;
     }
     return false;
@@ -399,6 +423,7 @@ export default function DashboardPage() {
       <CardPreviewModal
         isOpen={!!previewCard}
         onClose={() => setPreviewCard(null)}
+        countryReviews={countryReviews}
         card={
           previewCard
             ? {
@@ -423,6 +448,8 @@ export default function DashboardPage() {
         initialData={editingCard}
         onSave={handleSaveCard}
         onLiveChange={() => {}}
+        countryReviews={countryReviews}
+        onSaveCountryReviews={handleSaveCountryReviews}
       />
     </div>
   );

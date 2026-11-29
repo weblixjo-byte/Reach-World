@@ -2,7 +2,7 @@ import React from "react";
 import { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { headers } from "next/headers";
-import { getCardBySlug, recordCardTap } from "@/actions/card-actions";
+import { getCardBySlug, getCountryReviewSettings, recordCardTap } from "@/actions/card-actions";
 import BioCardView from "@/components/public/BioCardView";
 import { Pause, ArrowRight } from "lucide-react";
 import { normalizeRedirectUrl } from "@/lib/url-utils";
@@ -68,7 +68,10 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
 export default async function PublicCardPage({ params }: PageProps) {
   const resolvedParams = await params;
-  const card = await getCardBySlug(resolvedParams.slug);
+  const [card, countryReviews] = await Promise.all([
+    getCardBySlug(resolvedParams.slug),
+    getCountryReviewSettings(),
+  ]);
 
   if (!card) {
     notFound();
@@ -165,5 +168,5 @@ export default async function PublicCardPage({ params }: PageProps) {
   }
 
   // 4. Otherwise, display the full Reach World Digital Bio Card Profile
-  return <BioCardView card={card as any} />;
+  return <BioCardView card={card as any} countryReviews={countryReviews} />;
 }

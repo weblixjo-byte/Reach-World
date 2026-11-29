@@ -3,9 +3,11 @@
 import { revalidatePath } from "next/cache";
 import { connectToDatabase } from "@/lib/db";
 import Card, { ILink, CardModeType } from "@/models/Card";
+import SiteSettings from "@/models/SiteSettings";
 import { ensureSeedCards } from "@/lib/mock-data";
 import { normalizeRedirectUrl, sanitizeLinkUrl } from "@/lib/url-utils";
 import { requireAuth, ensureDefaultAdmin } from "@/lib/auth";
+import { CountryReviewSettings, DEFAULT_COUNTRY_REVIEWS } from "@/lib/bio-defaults";
 
 export interface CardListItem {
   _id: string;
@@ -71,6 +73,88 @@ export interface DashboardDataResponse {
   cards: CardListItem[];
   countries: string[];
   analytics: AnalyticsSummary;
+  countryReviews: CountryReviewSettings;
+}
+
+function normalizeCountryReviewsDoc(doc?: any): CountryReviewSettings {
+  return {
+    Jordan: {
+      rreReview:
+        typeof doc?.Jordan?.rreReview === "string"
+          ? doc.Jordan.rreReview
+          : DEFAULT_COUNTRY_REVIEWS.Jordan.rreReview,
+      riReview:
+        typeof doc?.Jordan?.riReview === "string"
+          ? doc.Jordan.riReview
+          : DEFAULT_COUNTRY_REVIEWS.Jordan.riReview,
+    },
+    Egypt: {
+      rreReview:
+        typeof doc?.Egypt?.rreReview === "string"
+          ? doc.Egypt.rreReview
+          : DEFAULT_COUNTRY_REVIEWS.Egypt.rreReview,
+      riReview:
+        typeof doc?.Egypt?.riReview === "string"
+          ? doc.Egypt.riReview
+          : DEFAULT_COUNTRY_REVIEWS.Egypt.riReview,
+    },
+  };
+}
+
+/**
+ * Public read for unified country Google Maps review URLs (Jordan & Egypt).
+ */
+export async function getCountryReviewSettings(): Promise<CountryReviewSettings> {
+  try {
+    await connectToDatabase();
+    const doc = await SiteSettings.findOne({ key: "global" }).lean();
+    return normalizeCountryReviewsDoc(doc);
+  } catch (error) {
+    console.error("Error fetching country review settings:", error);
+    return DEFAULT_COUNTRY_REVIEWS;
+  }
+}
+
+/**
+ * Updates unified Google Maps review URLs for Jordan & Egypt across all cards.
+ */
+export async function updateCountryReviewSettings(
+  settings: CountryReviewSettings
+): Promise<{ success: boolean; settings?: CountryReviewSettings; error?: string }> {
+  try {
+    await requireAuth();
+    await connectToDatabase();
+
+    const cleanUrl = (val?: string) => {
+      const trimmed = (val || "").trim();
+      return trimmed ? normalizeRedirectUrl(trimmed) : "";
+    };
+
+    const normalized: CountryReviewSettings = {
+      Jordan: {
+        rreReview: cleanUrl(settings?.Jordan?.rreReview),
+        riReview: cleanUrl(settings?.Jordan?.riReview),
+      },
+      Egypt: {
+        rreReview: cleanUrl(settings?.Egypt?.rreReview),
+        riReview: cleanUrl(settings?.Egypt?.riReview),
+      },
+    };
+
+    await SiteSettings.findOneAndUpdate(
+      { key: "global" },
+      { $set: normalized },
+      { upsert: true, new: true }
+    );
+
+    revalidatePath("/dashboard");
+    revalidatePath("/", "layout");
+
+    return { success: true, settings: normalized };
+  } catch (error: any) {
+    console.error("Error updating country review settings:", error);
+    return { success: false, error: error.message };
+  }
 }
 
 /**
@@ -83,12 +167,16 @@ export async function getDashboardData(): Promise<DashboardDataResponse> {
     await ensureSeedCards();
     await ensureDefaultAdmin();
 
-    const rawCards = await Card.find()
-      .select(
-        "cardNumber name country slug jobTitle department headline location avatarUrl themeColor phone email mode redirectUrl isActive views vcardClicks lastTappedAt links updatedAt"
-      )
-      .sort({ cardNumber: 1 })
-      .lean();
+    const [rawCards, settingsDoc] = await Promise.all([
+      Card.find()
+        .select(
+          "cardNumber name country slug jobTitle department headline location avatarUrl themeColor phone email mode redirectUrl isActive views vcardClicks lastTappedAt links updatedAt"
+        )
+        .sort({ cardNumber: 1 })
+        .lean(),
+      SiteSettings.findOne({ key: "global" }).lean(),
+    ]);
+    const countryReviews = normalizeCountryReviewsDoc(settingsDoc);
 
     // Auto-generate secure unguessable slug for any card with a sequential numeric slug (except Card #2 if configured as "2" for live QR testing)
     const numericCards = rawCards.filter(
@@ -181,6 +269,7 @@ export async function getDashboardData(): Promise<DashboardDataResponse> {
     return {
       cards,
       countries: Array.from(countrySet).sort((a, b) => a.localeCompare(b)),
+      countryReviews,
       analytics: {
         totalCards: cards.length || 50,
         totalActive,
@@ -214,6 +303,7 @@ export async function getDashboardData(): Promise<DashboardDataResponse> {
     return {
       cards: [],
       countries: [],
+      countryReviews: DEFAULT_COUNTRY_REVIEWS,
       analytics: {
         totalCards: 50,
         totalActive: 0,
@@ -536,8 +626,10 @@ export async function updateCard(cardId: string, data: CardFormData) {
     const cleanUrl = normalizeRedirectUrl(data.redirectUrl);
     const padNum = existing.cardNumber < 10 ? `0${existing.cardNumber}` : `${existing.cardNumber}`;
 
+    const rawCountry = (data.country || "").trim().toLowerCase();
     existing.name = `Card #${padNum}`;
-    existing.country = (data.country || "").trim().slice(0, 80);
+    existing.country =
+      rawCountry === "egypt" ? "Egypt" : rawCountry === "jordan" ? "Jordan" : "";
     existing.jobTitle = "";
     existing.department = "";
     existing.headline = "";
