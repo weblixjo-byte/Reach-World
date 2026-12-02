@@ -71,14 +71,10 @@ export async function POST(req: NextRequest) {
 
     await connectToDatabase();
 
-    // Resolve query deterministically: prefer cardId, fall back to slug (including Card #2 aliases)
-    let query: Record<string, unknown> = cleanCardId
+    // Resolve query deterministically: prefer cardId, fall back to slug
+    const query: Record<string, unknown> = cleanCardId
       ? { _id: cleanCardId }
       : { slug: cleanSlug };
-
-    if (!cleanCardId && (cleanSlug === "2" || cleanSlug === "rw-02-ey39")) {
-      query = { $or: [{ slug: cleanSlug }, { cardNumber: 2 }] };
-    }
 
     let tracked = false;
 

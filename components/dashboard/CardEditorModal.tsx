@@ -112,7 +112,7 @@ export default function CardEditorModal({
 
   const [slugVal, setSlugVal] = useState(() => {
     const raw = initialData?.slug;
-    if (raw && (!/^\d+$/.test(raw) || initialData?.cardNumber === 2)) return raw;
+    if (raw && !/^\d+$/.test(raw)) return raw;
     const chars = "abcdefghjkmnpqrstuvwxyz23456789";
     let token = "";
     for (let i = 0; i < 4; i++) {
@@ -157,7 +157,7 @@ export default function CardEditorModal({
     setChannelsDirty(false);
     setErrorMsg("");
 
-    if (initialData?.slug && (!/^\d+$/.test(initialData.slug) || num === 2)) {
+    if (initialData?.slug && !/^\d+$/.test(initialData.slug)) {
       setSlugVal(initialData.slug);
     } else {
       const chars = "abcdefghjkmnpqrstuvwxyz23456789";

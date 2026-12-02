@@ -317,7 +317,7 @@ export default function CardsTable({
                         <button
                           onClick={() => handleCopyLink(card.slug, card._id)}
                           className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-[#0A192F] flex items-center justify-center transition-colors cursor-pointer border border-slate-200/80"
-                          title={`Copy URL (reachworld.com/${card.slug})`}
+                          title={`Copy URL (/${card.slug})`}
                         >
                           {copiedId === card._id ? (
                             <Check className="w-3.5 h-3.5 text-slate-900" />

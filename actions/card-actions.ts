@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { connectToDatabase } from "@/lib/db";
 import Card, { ILink, CardModeType } from "@/models/Card";
 import SiteSettings from "@/models/SiteSettings";
@@ -178,9 +179,9 @@ export async function getDashboardData(): Promise<DashboardDataResponse> {
     ]);
     const countryReviews = normalizeCountryReviewsDoc(settingsDoc);
 
-    // Auto-generate secure unguessable slug for any card with a sequential numeric slug (except Card #2 if configured as "2" for live QR testing)
+    // Auto-generate secure unguessable slug for any card with a sequential numeric slug
     const numericCards = rawCards.filter(
-      (c: any) => (!c.slug || /^\d+$/.test(c.slug)) && !(c.cardNumber === 2 && c.slug === "2")
+      (c: any) => !c.slug || /^\d+$/.test(c.slug)
     );
     if (numericCards.length > 0) {
       const chars = "abcdefghjkmnpqrstuvwxyz23456789";
@@ -604,11 +605,7 @@ export async function updateCard(cardId: string, data: CardFormData) {
     const oldSlug = existing.slug;
 
     // Automatically ensure unguessable secure slug (prevents sequential URL guessing /1, /2, /3)
-    // Card #2 is allowed to maintain slug "2" for physical QR testing per admin requirement
-    if (
-      (!existing.slug || /^\d+$/.test(existing.slug)) &&
-      !(existing.cardNumber === 2 && (data.slug === "2" || existing.slug === "2"))
-    ) {
+    if (!existing.slug || /^\d+$/.test(existing.slug)) {
       const chars = "abcdefghjkmnpqrstuvwxyz23456789";
       let token = "";
       for (let i = 0; i < 4; i++) {
@@ -666,10 +663,6 @@ export async function updateCard(cardId: string, data: CardFormData) {
 
     revalidatePath("/dashboard");
     revalidatePath(`/${existing.slug}`);
-    if (existing.cardNumber === 2) {
-      revalidatePath("/2");
-      revalidatePath("/rw-02-ey39");
-    }
     if (oldSlug && oldSlug !== existing.slug) {
       revalidatePath(`/${oldSlug}`);
     }
@@ -768,10 +761,6 @@ export async function resetCard(cardId: string) {
 
     revalidatePath("/dashboard");
     revalidatePath(`/${card.slug}`);
-    if (card.cardNumber === 2) {
-      revalidatePath("/2");
-      revalidatePath("/rw-02-ey39");
-    }
 
     return { success: true };
   } catch (err: any) {
@@ -838,13 +827,8 @@ export async function getCardBySlug(slug: string) {
 
     const cleanSlug = (slug || "").trim().toLowerCase();
 
-    // Strict slug match: prevents guessing other employee cards by changing URL numbers
+    // Strict slug match: prevents guessing other cards by changing URL numbers
     let doc = await Card.findOne({ slug: cleanSlug }).lean();
-
-    // Support both /2 and previous /rw-02-ey39 for Card #2
-    if (!doc && (cleanSlug === "2" || cleanSlug === "rw-02-ey39")) {
-      doc = await Card.findOne({ cardNumber: 2 }).lean();
-    }
 
     // Fallback for default slots that haven't been assigned a secure custom handle yet
     if (!doc) {
@@ -922,13 +906,25 @@ export async function exportCardsToCSV(): Promise<string> {
     await connectToDatabase();
     await ensureSeedCards();
 
-    const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://reachworld.com";
+    const reqHeaders = await headers();
+    const fwdHost = reqHeaders.get("x-forwarded-host") || reqHeaders.get("host");
+    const proto = reqHeaders.get("x-forwarded-proto") || "https";
+    const baseUrl = (
+      fwdHost && !fwdHost.includes("localhost") && !fwdHost.startsWith("127.0.0.1")
+        ? `${proto}://${fwdHost}`
+        : process.env.NEXT_PUBLIC_BASE_URL && !process.env.NEXT_PUBLIC_BASE_URL.includes("localhost")
+        ? process.env.NEXT_PUBLIC_BASE_URL
+        : process.env.VERCEL_PROJECT_PRODUCTION_URL
+        ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+        : "https://reach-world.vercel.app"
+    ).replace(/\/+$/, "");
+
     const cards = await Card.find()
       .select("cardNumber country slug mode redirectUrl isActive views links lastTappedAt")
       .sort({ cardNumber: 1 })
       .lean();
 
-    const headers = [
+    const csvHeaders = [
       "Card Number",
       "Country",
       "Path (Slug)",
@@ -966,7 +962,7 @@ export async function exportCardsToCSV(): Promise<string> {
       ].join(",");
     });
 
-    return [headers.join(","), ...rows].join("\r\n");
+    return [csvHeaders.join(","), ...rows].join("\r\n");
   } catch (error) {
     console.error("Error exporting CSV:", error);
     return "";

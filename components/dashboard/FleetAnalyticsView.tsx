@@ -239,7 +239,7 @@ export default function FleetAnalyticsView({
 
             <div className="flex items-center gap-2">
               <span className="font-mono text-slate-500 text-[11px]">
-                reachworld.com/{selectedCard.slug}
+                /{selectedCard.slug}
               </span>
               <a
                 href={`/${selectedCard.slug}`}
