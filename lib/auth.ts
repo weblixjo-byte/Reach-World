@@ -24,26 +24,18 @@ export interface SessionPayload {
 export async function ensureDefaultAdmin(): Promise<void> {
   try {
     await connectToDatabase();
+    const existingCount = await User.countDocuments();
+    if (existingCount > 0) return;
+
     const salt = await bcrypt.genSalt(10);
     const passwordHash = await bcrypt.hash("0000", salt);
 
-    const existingAdmin = await User.findOne({
-      $or: [{ email: "admin" }, { email: "admin@reachworld.com" }, { role: "admin" }],
+    await User.create({
+      email: "admin",
+      passwordHash,
+      name: "Reach World Admin",
+      role: "admin",
     });
-
-    if (existingAdmin) {
-      existingAdmin.email = "admin";
-      existingAdmin.passwordHash = passwordHash;
-      existingAdmin.name = "Reach World Admin";
-      await existingAdmin.save();
-    } else {
-      await User.create({
-        email: "admin",
-        passwordHash,
-        name: "Reach World Admin",
-        role: "admin",
-      });
-    }
   } catch (err) {
     console.error("[Auth] Error ensuring default admin:", err);
   }
@@ -106,14 +98,11 @@ export async function loginAdmin(email: string, password: string): Promise<{ suc
     await ensureDefaultAdmin();
 
     const cleanInput = email.trim().toLowerCase();
-    const user = await User.findOne({
-      $or: [
-        { email: cleanInput },
-        { email: cleanInput === "admin" ? "admin@reachworld.com" : cleanInput },
-        { email: "admin" },
-        { role: "admin" },
-      ],
-    });
+    if (!cleanInput || !password) {
+      return { success: false, error: "Invalid username or password." };
+    }
+
+    const user = await User.findOne({ email: cleanInput });
 
     if (!user) {
       return { success: false, error: "Invalid username or password." };

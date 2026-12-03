@@ -866,12 +866,16 @@ export async function recordCardTap(cardId: string, userAgent?: string) {
       ua.includes("spider") ||
       ua.includes("crawl") ||
       ua.includes("facebookexternalhit") ||
+      ua.includes("facebot") ||
+      ua.includes("metainspector") ||
       ua.includes("whatsapp") ||
       ua.includes("twitterbot") ||
       ua.includes("linkedinbot") ||
       ua.includes("telegrambot") ||
       ua.includes("slackbot") ||
       ua.includes("discordbot") ||
+      ua.includes("instagrambot") ||
+      ua.includes("tiktok") ||
       ua.includes("snapchat") ||
       ua.includes("pinterest") ||
       ua.includes("skypeuripreview") ||
@@ -879,6 +883,16 @@ export async function recordCardTap(cardId: string, userAgent?: string) {
       ua.includes("applebot") ||
       ua.includes("googlebot") ||
       ua.includes("bingbot") ||
+      ua.includes("duckduckbot") ||
+      ua.includes("yandex") ||
+      ua.includes("baiduspider") ||
+      ua.includes("slurp") ||
+      ua.includes("semrush") ||
+      ua.includes("ahrefs") ||
+      ua.includes("lighthouse") ||
+      ua.includes("pagespeed") ||
+      ua.includes("uptime") ||
+      ua.includes("monitor") ||
       ua.includes("headless") ||
       ua.includes("preview") ||
       ua.includes("curl") ||
@@ -985,6 +999,7 @@ export async function importCardsFromCSV(records: Array<{
   location?: string;
 }>) {
   try {
+    await requireAuth();
     await connectToDatabase();
     await ensureSeedCards();
 

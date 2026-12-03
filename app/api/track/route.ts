@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import mongoose from "mongoose";
 import { connectToDatabase } from "@/lib/db";
 import Card from "@/models/Card";
 import { BIO_CHANNEL_DEFS } from "@/lib/bio-defaults";
@@ -42,7 +43,7 @@ const noStoreHeaders = {
 };
 
 /**
- * Pure fire-and-forget view/click counter with exact matching and atomic fallback push.
+ * Pure fire-and-forget view/click counter with exact matching and race-safe atomic fallback push.
  */
 export async function POST(req: NextRequest) {
   try {
@@ -69,12 +70,18 @@ export async function POST(req: NextRequest) {
     const cleanCardId = typeof cardId === "string" ? cardId.trim().slice(0, 50) : null;
     const cleanSlug = typeof slug === "string" ? slug.trim().toLowerCase().slice(0, 50) : null;
 
-    await connectToDatabase();
+    let query: Record<string, unknown> | null = null;
+    if (cleanCardId && mongoose.Types.ObjectId.isValid(cleanCardId)) {
+      query = { _id: cleanCardId };
+    } else if (cleanSlug) {
+      query = { slug: cleanSlug };
+    }
 
-    // Resolve query deterministically: prefer cardId, fall back to slug
-    const query: Record<string, unknown> = cleanCardId
-      ? { _id: cleanCardId }
-      : { slug: cleanSlug };
+    if (!query) {
+      return NextResponse.json({ error: "Invalid identifier" }, { status: 400, headers: noStoreHeaders });
+    }
+
+    await connectToDatabase();
 
     let tracked = false;
 
@@ -85,31 +92,33 @@ export async function POST(req: NextRequest) {
       );
       tracked = res.matchedCount > 0;
     } else if (type === "click") {
-      // 1. Try updating by subdocument _id if provided
+      // 1. Try updating by subdocument _id if valid ObjectId and card is active
       if (linkId && typeof linkId === "string") {
         const cleanLinkId = linkId.trim().slice(0, 50);
-        const res = await Card.updateOne(
-          { ...query, "links._id": cleanLinkId } as any,
-          { $inc: { "links.$.clicks": 1 } }
-        );
-        if (res.matchedCount > 0) tracked = true;
+        if (mongoose.Types.ObjectId.isValid(cleanLinkId)) {
+          const res = await Card.updateOne(
+            { ...query, isActive: true, "links._id": cleanLinkId } as any,
+            { $inc: { "links.$.clicks": 1 } }
+          );
+          if (res.matchedCount > 0) tracked = true;
+        }
       }
 
       // 2. Match by canonical icon key if not matched by _id
       if (!tracked && icon && typeof icon === "string") {
         const cleanIcon = icon.trim().slice(0, 40);
         const res = await Card.updateOne(
-          { ...query, "links.icon": cleanIcon } as any,
+          { ...query, isActive: true, "links.icon": cleanIcon } as any,
           { $inc: { "links.$.clicks": 1 } }
         );
         if (res.matchedCount > 0) tracked = true;
 
-        // 3. Auto-heal: if this card document doesn't have the Bio channel entry yet, push it with clicks: 1
+        // 3. Race-safe auto-heal: push channel only if icon is absent; retry increment if lost race
         if (!tracked) {
           const def = BIO_CHANNEL_DEFS.find((d) => d.icon === cleanIcon);
           if (def) {
             const pushRes = await Card.updateOne(
-              query,
+              { ...query, isActive: true, "links.icon": { $ne: cleanIcon } } as any,
               {
                 $push: {
                   links: {
@@ -123,7 +132,15 @@ export async function POST(req: NextRequest) {
                 },
               } as any
             );
-            if (pushRes.matchedCount > 0) tracked = true;
+            if (pushRes.matchedCount > 0) {
+              tracked = true;
+            } else {
+              const retryRes = await Card.updateOne(
+                { ...query, isActive: true, "links.icon": cleanIcon } as any,
+                { $inc: { "links.$.clicks": 1 } }
+              );
+              if (retryRes.matchedCount > 0) tracked = true;
+            }
           }
         }
       }
