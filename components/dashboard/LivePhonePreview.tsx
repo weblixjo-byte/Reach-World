@@ -234,7 +234,14 @@ export default function LivePhonePreview({
             ) : (
               <div className="flex-1 overflow-y-auto bg-[#F5F4F0] text-[#0A192F]">
                 {/* Dark Navy Hero (Synced with BioCardView) */}
-                <div className="bg-[#0A192F] text-white px-5 py-7 text-center">
+                <div className="relative bg-[#0A192F] text-white px-5 py-7 text-center">
+                  <span
+                    dir="ltr"
+                    className="absolute top-2.5 left-3 inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full border border-white/15 bg-white/5 text-[9px] font-semibold tracking-wider text-white/65 select-none"
+                  >
+                    <span className="opacity-55">#</span>
+                    {paddedSlot}
+                  </span>
                   <div className="flex items-center justify-center gap-2 mb-2">
                     <ReachWorldLogo className="w-5 h-5 text-white" />
                     <span className="text-xs font-bold tracking-[0.22em] uppercase">

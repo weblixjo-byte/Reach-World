@@ -757,6 +757,20 @@ export default function BioCardView({ card, countryReviews }: BioCardViewProps) 
   const L = T[lang];
   const dir = lang === "ar" ? "rtl" : "ltr";
 
+  const resolvedCardNum =
+    typeof card.cardNumber === "number" && card.cardNumber > 0
+      ? card.cardNumber
+      : (() => {
+          const match = /^rw-(\d{1,2})-/i.exec(card.slug || "");
+          return match ? parseInt(match[1], 10) : null;
+        })();
+  const paddedCardNumber =
+    resolvedCardNum !== null
+      ? resolvedCardNum < 10
+        ? `0${resolvedCardNum}`
+        : `${resolvedCardNum}`
+      : null;
+
   const rootClasses = [
     "rw-bio-root",
     isIntro ? "intro" : "",
@@ -789,6 +803,12 @@ export default function BioCardView({ card, countryReviews }: BioCardViewProps) 
         <header className="hero" id="top" onClick={triggerReady}>
           <div className="hero-bg" />
           <div className="topbar" onClick={(e) => e.stopPropagation()}>
+            {paddedCardNumber && (
+              <span className="card-no" dir="ltr" aria-label={`Card ${paddedCardNumber}`}>
+                <i aria-hidden="true">#</i>
+                {paddedCardNumber}
+              </span>
+            )}
             <div className="lang" role="group" aria-label="Language">
               <button
                 type="button"
