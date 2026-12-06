@@ -4,17 +4,16 @@ import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { connectToDatabase } from "@/lib/db";
 import Card, { ILink, CardModeType } from "@/models/Card";
-import SiteSettings from "@/models/SiteSettings";
 import { ensureSeedCards } from "@/lib/mock-data";
 import { normalizeRedirectUrl, sanitizeLinkUrl } from "@/lib/url-utils";
 import { requireAuth, ensureDefaultAdmin } from "@/lib/auth";
-import { CountryReviewSettings, DEFAULT_COUNTRY_REVIEWS } from "@/lib/bio-defaults";
 
 export interface CardListItem {
   _id: string;
   cardNumber: number;
   name: string;
   country: string;
+  branch: string;
   slug: string;
   jobTitle: string;
   department: string;
@@ -41,11 +40,13 @@ export interface GetCardsResponse {
   page: number;
   totalPages: number;
   countries: string[];
+  branches: string[];
 }
 
 export interface RecentTapActivity {
   cardNumber: number;
   country: string;
+  branch: string;
   slug: string;
   mode: CardModeType;
   redirectUrl?: string;
@@ -62,6 +63,7 @@ export interface AnalyticsSummary {
   topPerformer: {
     cardNumber: number;
     country: string;
+    branch: string;
     views: number;
     slug: string;
     mode: CardModeType;
@@ -73,89 +75,8 @@ export interface AnalyticsSummary {
 export interface DashboardDataResponse {
   cards: CardListItem[];
   countries: string[];
+  branches: string[];
   analytics: AnalyticsSummary;
-  countryReviews: CountryReviewSettings;
-}
-
-function normalizeCountryReviewsDoc(doc?: any): CountryReviewSettings {
-  return {
-    Jordan: {
-      rreReview:
-        typeof doc?.Jordan?.rreReview === "string"
-          ? doc.Jordan.rreReview
-          : DEFAULT_COUNTRY_REVIEWS.Jordan.rreReview,
-      riReview:
-        typeof doc?.Jordan?.riReview === "string"
-          ? doc.Jordan.riReview
-          : DEFAULT_COUNTRY_REVIEWS.Jordan.riReview,
-    },
-    Egypt: {
-      rreReview:
-        typeof doc?.Egypt?.rreReview === "string"
-          ? doc.Egypt.rreReview
-          : DEFAULT_COUNTRY_REVIEWS.Egypt.rreReview,
-      riReview:
-        typeof doc?.Egypt?.riReview === "string"
-          ? doc.Egypt.riReview
-          : DEFAULT_COUNTRY_REVIEWS.Egypt.riReview,
-    },
-  };
-}
-
-/**
- * Public read for unified country Google Maps review URLs (Jordan & Egypt).
- */
-export async function getCountryReviewSettings(): Promise<CountryReviewSettings> {
-  try {
-    await connectToDatabase();
-    const doc = await SiteSettings.findOne({ key: "global" }).lean();
-    return normalizeCountryReviewsDoc(doc);
-  } catch (error) {
-    console.error("Error fetching country review settings:", error);
-    return DEFAULT_COUNTRY_REVIEWS;
-  }
-}
-
-/**
- * Updates unified Google Maps review URLs for Jordan & Egypt across all cards.
- */
-export async function updateCountryReviewSettings(
-  settings: CountryReviewSettings
-): Promise<{ success: boolean; settings?: CountryReviewSettings; error?: string }> {
-  try {
-    await requireAuth();
-    await connectToDatabase();
-
-    const cleanUrl = (val?: string) => {
-      const trimmed = (val || "").trim();
-      return trimmed ? normalizeRedirectUrl(trimmed) : "";
-    };
-
-    const normalized: CountryReviewSettings = {
-      Jordan: {
-        rreReview: cleanUrl(settings?.Jordan?.rreReview),
-        riReview: cleanUrl(settings?.Jordan?.riReview),
-      },
-      Egypt: {
-        rreReview: cleanUrl(settings?.Egypt?.rreReview),
-        riReview: cleanUrl(settings?.Egypt?.riReview),
-      },
-    };
-
-    await SiteSettings.findOneAndUpdate(
-      { key: "global" },
-      { $set: normalized },
-      { upsert: true, new: true }
-    );
-
-    revalidatePath("/dashboard");
-    revalidatePath("/", "layout");
-
-    return { success: true, settings: normalized };
-  } catch (error: any) {
-    console.error("Error updating country review settings:", error);
-    return { success: false, error: error.message };
-  }
 }
 
 /**
@@ -168,16 +89,12 @@ export async function getDashboardData(): Promise<DashboardDataResponse> {
     await ensureSeedCards();
     await ensureDefaultAdmin();
 
-    const [rawCards, settingsDoc] = await Promise.all([
-      Card.find()
-        .select(
-          "cardNumber name country slug jobTitle department headline location avatarUrl themeColor phone email mode redirectUrl isActive views vcardClicks lastTappedAt links updatedAt"
-        )
-        .sort({ cardNumber: 1 })
-        .lean(),
-      SiteSettings.findOne({ key: "global" }).lean(),
-    ]);
-    const countryReviews = normalizeCountryReviewsDoc(settingsDoc);
+    const rawCards = await Card.find()
+      .select(
+        "cardNumber name country branch slug jobTitle department headline location avatarUrl themeColor phone email mode redirectUrl isActive views vcardClicks lastTappedAt links updatedAt"
+      )
+      .sort({ cardNumber: 1 })
+      .lean();
 
     // Auto-generate secure unguessable slug for any card with a sequential numeric slug
     const numericCards = rawCards.filter(
@@ -203,6 +120,7 @@ export async function getDashboardData(): Promise<DashboardDataResponse> {
     let totalCustomLinks = 0;
     let totalProfiles = 0;
     const countrySet = new Set<string>();
+    const branchSet = new Set<string>();
 
     const cards: CardListItem[] = rawCards.map((doc: any) => {
       const num = doc.cardNumber || parseInt(doc.slug, 10) || 1;
@@ -214,7 +132,9 @@ export async function getDashboardData(): Promise<DashboardDataResponse> {
       else totalProfiles++;
 
       const country = (doc.country || "").trim();
+      const branch = (doc.branch || "").trim();
       if (country) countrySet.add(country);
+      if (branch) branchSet.add(branch);
 
       const links = (doc.links || []).map((l: any) => {
         const c = Number(l.clicks) || 0;
@@ -235,6 +155,7 @@ export async function getDashboardData(): Promise<DashboardDataResponse> {
         cardNumber: num,
         name: `Card #${padded}`,
         country,
+        branch,
         slug: doc.slug,
         jobTitle: "",
         department: "",
@@ -270,7 +191,7 @@ export async function getDashboardData(): Promise<DashboardDataResponse> {
     return {
       cards,
       countries: Array.from(countrySet).sort((a, b) => a.localeCompare(b)),
-      countryReviews,
+      branches: Array.from(branchSet).sort((a, b) => a.localeCompare(b)),
       analytics: {
         totalCards: cards.length || 50,
         totalActive,
@@ -283,6 +204,7 @@ export async function getDashboardData(): Promise<DashboardDataResponse> {
             ? {
                 cardNumber: topDoc.cardNumber,
                 country: topDoc.country,
+                branch: topDoc.branch,
                 views: topDoc.views,
                 slug: topDoc.slug,
                 mode: topDoc.mode,
@@ -292,6 +214,7 @@ export async function getDashboardData(): Promise<DashboardDataResponse> {
         recentTaps: recentTapped.map((c) => ({
           cardNumber: c.cardNumber,
           country: c.country,
+          branch: c.branch,
           slug: c.slug,
           mode: c.mode,
           redirectUrl: c.redirectUrl,
@@ -304,7 +227,7 @@ export async function getDashboardData(): Promise<DashboardDataResponse> {
     return {
       cards: [],
       countries: [],
-      countryReviews: DEFAULT_COUNTRY_REVIEWS,
+      branches: [],
       analytics: {
         totalCards: 50,
         totalActive: 0,
@@ -328,6 +251,7 @@ export async function getCards({
   limit = 50,
   search = "",
   country = "all",
+  branch = "all",
   status = "all",
   mode = "all",
 }: {
@@ -335,6 +259,7 @@ export async function getCards({
   limit?: number;
   search?: string;
   country?: string;
+  branch?: string;
   status?: string;
   mode?: string;
 }): Promise<GetCardsResponse> {
@@ -358,12 +283,14 @@ export async function getCards({
           { cardNumber: Number(numMatch) },
           { slug: numMatch },
           { country: searchRegex },
+          { branch: searchRegex },
           { redirectUrl: searchRegex },
         ];
       } else {
         query.$or = [
           { slug: searchRegex },
           { country: searchRegex },
+          { branch: searchRegex },
           { redirectUrl: searchRegex },
         ];
       }
@@ -371,6 +298,10 @@ export async function getCards({
 
     if (country && country !== "all") {
       query.country = country;
+    }
+
+    if (branch && branch !== "all") {
+      query.branch = branch;
     }
 
     if (status === "active") {
@@ -387,10 +318,10 @@ export async function getCards({
 
     const skip = (page - 1) * limit;
 
-    const [rawCards, total, distinctCountries] = await Promise.all([
+    const [rawCards, total, distinctCountries, distinctBranches] = await Promise.all([
       Card.find(query)
         .select(
-          "cardNumber name country slug location avatarUrl themeColor mode redirectUrl isActive views lastTappedAt links updatedAt"
+          "cardNumber name country branch slug location avatarUrl themeColor mode redirectUrl isActive views lastTappedAt links updatedAt"
         )
         .sort({ cardNumber: 1 })
         .skip(skip)
@@ -398,6 +329,7 @@ export async function getCards({
         .lean(),
       Card.countDocuments(query),
       Card.distinct("country"),
+      Card.distinct("branch"),
     ]);
 
     const cards: CardListItem[] = rawCards.map((doc: any) => {
@@ -408,6 +340,7 @@ export async function getCards({
         cardNumber: num,
         name: `Card #${padded}`,
         country: (doc.country || "").trim(),
+        branch: (doc.branch || "").trim(),
         slug: doc.slug,
         jobTitle: "",
         department: "",
@@ -443,6 +376,7 @@ export async function getCards({
       page,
       totalPages: Math.ceil(total / limit) || 1,
       countries: (distinctCountries || []).filter(Boolean).sort((a: string, b: string) => a.localeCompare(b)) as string[],
+      branches: (distinctBranches || []).filter(Boolean).sort((a: string, b: string) => a.localeCompare(b)) as string[],
     };
   } catch (error) {
     console.error("Error in getCards:", error);
@@ -452,6 +386,7 @@ export async function getCards({
       page: 1,
       totalPages: 1,
       countries: [],
+      branches: [],
     };
   }
 }
@@ -466,7 +401,7 @@ export async function getAnalyticsSummary(): Promise<AnalyticsSummary> {
     await ensureSeedCards();
 
     const allCards = await Card.find()
-      .select("cardNumber country slug views lastTappedAt mode redirectUrl links isActive")
+      .select("cardNumber country branch slug views lastTappedAt mode redirectUrl links isActive")
       .lean();
 
     let totalTaps = 0;
@@ -504,6 +439,7 @@ export async function getAnalyticsSummary(): Promise<AnalyticsSummary> {
     const recentTaps: RecentTapActivity[] = recentTappedDocs.map((c: any) => ({
       cardNumber: c.cardNumber || parseInt(c.slug, 10) || 1,
       country: (c.country || "").trim(),
+      branch: (c.branch || "").trim(),
       slug: c.slug,
       mode: c.mode || "profile",
       redirectUrl: c.redirectUrl || "",
@@ -522,6 +458,7 @@ export async function getAnalyticsSummary(): Promise<AnalyticsSummary> {
           ? {
               cardNumber: topPerformerDoc.cardNumber || 1,
               country: (topPerformerDoc.country || "").trim(),
+              branch: (topPerformerDoc.branch || "").trim(),
               views: topPerformerDoc.views || 0,
               slug: topPerformerDoc.slug,
               mode: topPerformerDoc.mode || "profile",
@@ -573,6 +510,7 @@ export async function toggleCardStatus(cardId: string, isActive: boolean) {
 export interface CardFormData {
   name?: string;
   country?: string;
+  branch?: string;
   cardNumber?: number;
   slug?: string;
   jobTitle?: string;
@@ -623,10 +561,9 @@ export async function updateCard(cardId: string, data: CardFormData) {
     const cleanUrl = normalizeRedirectUrl(data.redirectUrl);
     const padNum = existing.cardNumber < 10 ? `0${existing.cardNumber}` : `${existing.cardNumber}`;
 
-    const rawCountry = (data.country || "").trim().toLowerCase();
     existing.name = `Card #${padNum}`;
-    existing.country =
-      rawCountry === "egypt" ? "Egypt" : rawCountry === "jordan" ? "Jordan" : "";
+    existing.country = (data.country || "").trim().slice(0, 80);
+    existing.branch = (data.branch || "").trim().slice(0, 80);
     existing.jobTitle = "";
     existing.department = "";
     existing.headline = "";
@@ -744,6 +681,7 @@ export async function resetCard(cardId: string) {
 
     card.name = `Card #${padded}`;
     card.country = "";
+    card.branch = "";
     card.jobTitle = "";
     card.department = "";
     card.headline = "";
@@ -934,13 +872,14 @@ export async function exportCardsToCSV(): Promise<string> {
     ).replace(/\/+$/, "");
 
     const cards = await Card.find()
-      .select("cardNumber country slug mode redirectUrl isActive views links lastTappedAt")
+      .select("cardNumber country branch slug mode redirectUrl isActive views links lastTappedAt")
       .sort({ cardNumber: 1 })
       .lean();
 
     const csvHeaders = [
       "Card Number",
       "Country",
+      "Branch",
       "Path (Slug)",
       "Card URL",
       "Mode",
@@ -965,6 +904,7 @@ export async function exportCardsToCSV(): Promise<string> {
       return [
         escape(c.cardNumber),
         escape(c.country || "Unassigned"),
+        escape(c.branch || ""),
         escape(c.slug),
         escape(nfcUrl),
         escape(linkType),
@@ -989,6 +929,7 @@ export async function exportCardsToCSV(): Promise<string> {
 export async function importCardsFromCSV(records: Array<{
   cardNumber?: number | string;
   country?: string;
+  branch?: string;
   name?: string;
   jobTitle?: string;
   department?: string;
@@ -1014,7 +955,8 @@ export async function importCardsFromCSV(records: Array<{
       const card = await Card.findOne({ cardNumber: slotNum });
       if (!card) continue;
 
-      if (r.country && r.country.trim()) card.country = r.country.trim();
+      if (typeof r.country === "string") card.country = r.country.trim().slice(0, 80);
+      if (typeof r.branch === "string") card.branch = r.branch.trim().slice(0, 80);
 
       if (r.mode) {
         const m = r.mode.toLowerCase();

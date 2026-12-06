@@ -66,6 +66,7 @@ export async function ensureSeedCards(): Promise<void> {
               slug: String(slot),
               name: `Card #${padded}`,
               country: "",
+              branch: "",
               jobTitle: "",
               department: "",
               headline: "",

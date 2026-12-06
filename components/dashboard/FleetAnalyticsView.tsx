@@ -39,6 +39,13 @@ interface ChannelStat {
   targetCount: number;
 }
 
+function formatCardLocation(country?: string, branch?: string): string {
+  const c = (country || "").trim();
+  const b = (branch || "").trim();
+  if (c && b) return `${c} · ${b}`;
+  return c || b || "";
+}
+
 export default function FleetAnalyticsView({
   cards,
   analytics,
@@ -145,9 +152,10 @@ export default function FleetAnalyticsView({
       { value: "all", label: "All 50 Cards (Fleet Aggregate)" },
       ...cards.map((c) => {
         const padded = c.cardNumber < 10 ? `0${c.cardNumber}` : `${c.cardNumber}`;
+        const loc = formatCardLocation(c.country, c.branch);
         return {
           value: c._id,
-          label: c.country ? `Card #${padded} — ${c.country}` : `Card #${padded}`,
+          label: loc ? `Card #${padded} — ${loc}` : `Card #${padded}`,
           badge: `${c.views} taps`,
         };
       }),
@@ -178,11 +186,14 @@ export default function FleetAnalyticsView({
 
             <h1 className="text-xl sm:text-2xl font-extrabold text-[#0F172A] tracking-tight pt-1">
               {selectedCard
-                ? `Analytics: Card #${
-                    selectedCard.cardNumber < 10
-                      ? `0${selectedCard.cardNumber}`
-                      : selectedCard.cardNumber
-                  }${selectedCard.country ? ` (${selectedCard.country})` : ""}`
+                ? (() => {
+                    const pad =
+                      selectedCard.cardNumber < 10
+                        ? `0${selectedCard.cardNumber}`
+                        : `${selectedCard.cardNumber}`;
+                    const loc = formatCardLocation(selectedCard.country, selectedCard.branch);
+                    return `Analytics: Card #${pad}${loc ? ` (${loc})` : ""}`;
+                  })()
                 : "Fleet Clicks & Engagement Intelligence"}
             </h1>
           </div>
@@ -229,7 +240,7 @@ export default function FleetAnalyticsView({
               </span>
               <span className="inline-flex items-center gap-1 font-semibold text-slate-800">
                 <MapPin className="w-3.5 h-3.5 text-slate-500" />
-                {selectedCard.country || "Unassigned"}
+                {formatCardLocation(selectedCard.country, selectedCard.branch) || "Unassigned"}
               </span>
               <span className="text-slate-400">•</span>
               <span className="text-slate-500">
@@ -564,7 +575,7 @@ export default function FleetAnalyticsView({
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-bold text-slate-700 uppercase tracking-wider">
                   <th className="py-3 px-4 w-16">Slot</th>
-                  <th className="py-3 px-4">Country</th>
+                  <th className="py-3 px-4">Country & Branch</th>
                   <th className="py-3 px-4">Mode</th>
                   <th className="py-3 px-4 text-center">NFC Taps</th>
                   <th className="py-3 px-4 text-center">Action Clicks</th>
@@ -585,7 +596,7 @@ export default function FleetAnalyticsView({
                         #{padded}
                       </td>
                       <td className="py-3.5 px-4 font-semibold text-[#0F172A] group-hover:underline transition-colors">
-                        {c.country || "Unassigned"}
+                        {formatCardLocation(c.country, c.branch) || "Unassigned"}
                       </td>
                       <td className="py-3.5 px-4 text-slate-500">
                         {c.mode === "redirect" ? "Custom Link" : "Bio Profile"}

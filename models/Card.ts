@@ -41,6 +41,7 @@ export interface ICard extends Document {
   cardNumber: number;
   name: string;
   country: string;
+  branch: string;
   slug: string;
   jobTitle: string;
   department: string;
@@ -91,6 +92,12 @@ const CardSchema = new Schema<ICard>(
       index: true,
     },
     country: {
+      type: String,
+      trim: true,
+      default: "",
+      index: true,
+    },
+    branch: {
       type: String,
       trim: true,
       default: "",

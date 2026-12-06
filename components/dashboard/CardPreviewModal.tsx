@@ -3,20 +3,17 @@
 import React from "react";
 import { X } from "lucide-react";
 import LivePhonePreview, { PhoneCardData } from "@/components/dashboard/LivePhonePreview";
-import { CountryReviewSettings } from "@/lib/bio-defaults";
 
 interface CardPreviewModalProps {
   isOpen: boolean;
   onClose: () => void;
   card: PhoneCardData | null;
-  countryReviews?: CountryReviewSettings;
 }
 
 export default function CardPreviewModal({
   isOpen,
   onClose,
   card,
-  countryReviews,
 }: CardPreviewModalProps) {
   if (!isOpen || !card) return null;
 
@@ -42,7 +39,7 @@ export default function CardPreviewModal({
         </button>
 
         {/* Live Phone Preview inside modal */}
-        <LivePhonePreview card={card} countryReviews={countryReviews} />
+        <LivePhonePreview card={card} />
       </div>
     </div>
   );

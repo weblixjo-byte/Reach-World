@@ -125,7 +125,7 @@ export default function CardsTable({
           <thead>
             <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-bold text-slate-700 uppercase tracking-wider">
               <th className="py-3.5 px-6 w-24">Slot</th>
-              <th className="py-3.5 px-4">Country</th>
+              <th className="py-3.5 px-4">Country &amp; Branch</th>
               <th className="py-3.5 px-4">Destination Link</th>
               <th className="py-3.5 px-4 text-center">Status</th>
               <th className="py-3.5 px-4 text-center">Taps & Clicks</th>
@@ -203,14 +203,14 @@ export default function CardsTable({
                       </span>
                     </td>
 
-                    {/* Country (Dashboard Only) */}
+                    {/* Country & Optional Branch (Dashboard Only) */}
                     <td className="py-3.5 px-4 min-w-[200px]">
                       <div className="min-w-0">
                         <div className="font-semibold text-xs text-[#0F172A] truncate flex items-center gap-1.5">
-                          {card.country ? (
+                          {card.country || card.branch ? (
                             <>
                               <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                              <span>{card.country}</span>
+                              <span>{card.country || card.branch}</span>
                             </>
                           ) : (
                             <span className="text-slate-400 font-normal">Unassigned</span>
@@ -219,6 +219,11 @@ export default function CardsTable({
                             <span className="w-1.5 h-1.5 rounded-full bg-[#0A192F]" />
                           )}
                         </div>
+                        {card.country && card.branch && (
+                          <div className="text-[11px] text-slate-500 font-medium truncate mt-0.5 pl-5">
+                            {card.branch}
+                          </div>
+                        )}
                       </div>
                     </td>
 

@@ -16,12 +16,13 @@ import {
 } from "lucide-react";
 import { LinkIconType, CardModeType } from "@/models/Card";
 import { SocialIcon, ReachWorldLogo } from "@/components/icons/SocialIcons";
-import { CountryReviewSettings, resolveBioChannels } from "@/lib/bio-defaults";
+import { resolveBioChannels } from "@/lib/bio-defaults";
 
 export interface PhoneCardData {
   cardNumber?: number;
   name?: string;
   country?: string;
+  branch?: string;
   jobTitle?: string;
   department?: string;
   headline?: string;
@@ -49,17 +50,13 @@ export interface PhoneCardData {
 
 interface LivePhonePreviewProps {
   card: PhoneCardData;
-  countryReviews?: CountryReviewSettings;
 }
 
 export function getLinkIcon(iconType: LinkIconType | string, className = "w-4 h-4") {
   return <SocialIcon type={iconType} className={className} />;
 }
 
-export default function LivePhonePreview({
-  card,
-  countryReviews,
-}: LivePhonePreviewProps) {
+export default function LivePhonePreview({ card }: LivePhonePreviewProps) {
   const [copied, setCopied] = useState(false);
   const [activeTab, setActiveTab] = useState<"preview" | "analytics">("preview");
 
@@ -68,8 +65,8 @@ export default function LivePhonePreview({
   const slugPath = card.slug || `${cardNumber}`;
 
   const resolvedChannels = useMemo(
-    () => resolveBioChannels(card.links, card.country, countryReviews),
-    [card.links, card.country, countryReviews]
+    () => resolveBioChannels(card.links),
+    [card.links]
   );
 
   const totalClicks = useMemo(
@@ -105,10 +102,12 @@ export default function LivePhonePreview({
           <span className="px-2 py-0.5 rounded-md bg-[#0A192F] text-white font-mono text-[11px] font-bold">
             Card #{paddedSlot}
           </span>
-          {card.country ? (
+          {card.country || card.branch ? (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-[11px] font-semibold text-slate-700 truncate">
               <MapPin className="w-3 h-3 text-slate-500 shrink-0" />
-              {card.country}
+              {card.country && card.branch
+                ? `${card.country} · ${card.branch}`
+                : card.country || card.branch}
             </span>
           ) : (
             <span className="text-[11px] text-slate-400 font-medium">Unassigned</span>

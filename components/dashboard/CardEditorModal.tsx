@@ -6,6 +6,7 @@ import {
   ExternalLink,
   Globe,
   MapPin,
+  Building2,
   RotateCcw,
   Star,
   AlertCircle,
@@ -20,10 +21,6 @@ import {
   BIO_CHANNEL_DEFS,
   BioBrandType,
   BioChannelKey,
-  CountryReviewSettings,
-  DEFAULT_COUNTRY_REVIEWS,
-  SUPPORTED_COUNTRIES,
-  SupportedCountry,
   extractDisplayHandle,
   resolveBioChannels,
 } from "@/lib/bio-defaults";
@@ -34,8 +31,8 @@ interface CardEditorModalProps {
   initialData?: (CardFormData & { _id?: string; cardNumber?: number; slug?: string }) | null;
   onSave: (data: CardFormData, id?: string) => Promise<boolean | { success: boolean; error?: string }>;
   onLiveChange?: (data: CardFormData) => void;
-  countryReviews?: CountryReviewSettings;
-  onSaveCountryReviews?: (settings: CountryReviewSettings) => Promise<boolean>;
+  existingCountries?: string[];
+  existingBranches?: string[];
 }
 
 interface EditableChannelState {
@@ -84,8 +81,8 @@ export default function CardEditorModal({
   initialData,
   onSave,
   onLiveChange,
-  countryReviews,
-  onSaveCountryReviews,
+  existingCountries = [],
+  existingBranches = [],
 }: CardEditorModalProps) {
   const cardNumber =
     initialData?.cardNumber ||
@@ -97,15 +94,8 @@ export default function CardEditorModal({
 
   const [mode, setMode] = useState<CardModeType>(initialData?.mode || "profile");
   const [redirectUrl, setRedirectUrl] = useState(initialData?.redirectUrl || "");
-  const [country, setCountry] = useState<SupportedCountry>(() =>
-    initialData?.country?.trim().toLowerCase() === "egypt" ? "Egypt" : "Jordan"
-  );
-  const [countryDirty, setCountryDirty] = useState(false);
-
-  const [draftReviews, setDraftReviews] = useState<CountryReviewSettings>(
-    () => countryReviews || DEFAULT_COUNTRY_REVIEWS
-  );
-  const [reviewsDirty, setReviewsDirty] = useState(false);
+  const [country, setCountry] = useState(initialData?.country || "");
+  const [branch, setBranch] = useState(initialData?.branch || "");
 
   const [activeBrandTab, setActiveBrandTab] = useState<BioBrandType>("rre");
   const [channelsDirty, setChannelsDirty] = useState(false);
@@ -122,11 +112,7 @@ export default function CardEditorModal({
   });
 
   const [channels, setChannels] = useState<EditableChannelState[]>(() =>
-    resolveBioChannels(
-      initialData?.links,
-      initialData?.country,
-      countryReviews || DEFAULT_COUNTRY_REVIEWS
-    ).map((ch) => ({ ...ch }))
+    resolveBioChannels(initialData?.links).map((ch) => ({ ...ch }))
   );
 
   const [saving, setSaving] = useState(false);
@@ -140,19 +126,11 @@ export default function CardEditorModal({
         ? parseInt(initialData.slug, 10)
         : 1);
     const pad = num < 10 ? `0${num}` : `${num}`;
-    const initCountry: SupportedCountry =
-      initialData?.country?.trim().toLowerCase() === "egypt" ? "Egypt" : "Jordan";
-    const baseReviews = countryReviews || DEFAULT_COUNTRY_REVIEWS;
 
     setMode(initialData?.mode || "profile");
     setRedirectUrl(initialData?.redirectUrl || "");
-    setCountry(initCountry);
-    setCountryDirty(false);
-    setDraftReviews({
-      Jordan: { ...baseReviews.Jordan },
-      Egypt: { ...baseReviews.Egypt },
-    });
-    setReviewsDirty(false);
+    setCountry(initialData?.country || "");
+    setBranch(initialData?.branch || "");
     setActiveBrandTab("rre");
     setChannelsDirty(false);
     setErrorMsg("");
@@ -168,26 +146,13 @@ export default function CardEditorModal({
       setSlugVal(`rw-${pad}-${token}`);
     }
 
-    setChannels(
-      resolveBioChannels(initialData?.links, initCountry, baseReviews).map((ch) => ({
-        ...ch,
-      }))
-    );
-  }, [isOpen, initialData, countryReviews]);
-
-  const activeCountry: SupportedCountry = country === "Egypt" ? "Egypt" : "Jordan";
-  const currentCountryReviews = draftReviews[activeCountry];
+    setChannels(resolveBioChannels(initialData?.links).map((ch) => ({ ...ch })));
+  }, [isOpen, initialData]);
 
   const buildLinksPayload = (list: EditableChannelState[]) =>
     list.map((ch) => {
       const def = BIO_CHANNEL_DEFS.find((d) => d.icon === ch.icon);
-      const rawUrl =
-        ch.icon === "rre_review"
-          ? currentCountryReviews.rreReview
-          : ch.icon === "ri_review"
-          ? currentCountryReviews.riReview
-          : ch.url;
-      const cleanUrl = normalizeChannelUrl(rawUrl);
+      const cleanUrl = normalizeChannelUrl(ch.url);
       const fallbackSub = def?.subtitle || ch.subtitle;
       return {
         ...(ch._id ? { _id: ch._id } : {}),
@@ -204,7 +169,8 @@ export default function CardEditorModal({
     if (!isOpen || !onLiveChange) return;
     onLiveChange({
       name: `Card #${paddedSlot}`,
-      country: activeCountry,
+      country: country.trim(),
+      branch: branch.trim(),
       jobTitle: "",
       department: "",
       headline: "",
@@ -220,11 +186,11 @@ export default function CardEditorModal({
     });
   }, [
     isOpen,
-    activeCountry,
+    country,
+    branch,
     mode,
     redirectUrl,
     channels,
-    draftReviews,
     slugVal,
     cardNumber,
     paddedSlot,
@@ -244,23 +210,6 @@ export default function CardEditorModal({
   if (!isOpen) return null;
 
   const updateChannelUrl = (icon: BioChannelKey, url: string) => {
-    if (icon === "rre_review") {
-      setReviewsDirty(true);
-      setDraftReviews((prev) => ({
-        ...prev,
-        [activeCountry]: { ...prev[activeCountry], rreReview: url },
-      }));
-      return;
-    }
-    if (icon === "ri_review") {
-      setReviewsDirty(true);
-      setDraftReviews((prev) => ({
-        ...prev,
-        [activeCountry]: { ...prev[activeCountry], riReview: url },
-      }));
-      return;
-    }
-
     setChannelsDirty(true);
     setChannels((prev) =>
       prev.map((ch) => (ch.icon === icon ? { ...ch, url } : ch))
@@ -276,13 +225,6 @@ export default function CardEditorModal({
 
   const handleResetDefaults = () => {
     setChannelsDirty(true);
-    if (activeCountry === "Jordan") {
-      setReviewsDirty(true);
-      setDraftReviews((prev) => ({
-        ...prev,
-        Jordan: { ...DEFAULT_COUNTRY_REVIEWS.Jordan },
-      }));
-    }
     setChannels((prev) =>
       BIO_CHANNEL_DEFS.map((def) => {
         const existing = prev.find((c) => c.icon === def.icon);
@@ -313,33 +255,11 @@ export default function CardEditorModal({
 
     setSaving(true);
     try {
-      if (reviewsDirty && onSaveCountryReviews) {
-        const cleanSettings: CountryReviewSettings = {
-          Jordan: {
-            rreReview: normalizeChannelUrl(draftReviews.Jordan.rreReview),
-            riReview: normalizeChannelUrl(draftReviews.Jordan.riReview),
-          },
-          Egypt: {
-            rreReview: normalizeChannelUrl(draftReviews.Egypt.rreReview),
-            riReview: normalizeChannelUrl(draftReviews.Egypt.riReview),
-          },
-        };
-        const savedReviews = await onSaveCountryReviews(cleanSettings);
-        if (!savedReviews) {
-          setErrorMsg("Failed to save unified Google Maps review links.");
-          return;
-        }
-      }
-
       const hasSavedLinks = Boolean(initialData?.links && initialData.links.length > 0);
-      const effectiveCountry =
-        mode === "profile" || countryDirty
-          ? activeCountry
-          : initialData?.country || "";
-
       const payload: CardFormData = {
         name: `Card #${paddedSlot}`,
-        country: effectiveCountry,
+        country: country.trim(),
+        branch: branch.trim(),
         jobTitle: "",
         department: "",
         headline: "",
@@ -456,7 +376,7 @@ export default function CardEditorModal({
             )}
 
             {/* Core Settings Card */}
-            <div className="rounded-2xl bg-white border border-slate-200/80 p-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="rounded-2xl bg-white border border-slate-200/80 p-4 space-y-4">
               {/* Mode Switcher */}
               <div>
                 <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">
@@ -490,33 +410,82 @@ export default function CardEditorModal({
                 </div>
               </div>
 
-              {/* Country Segmented Selector: Jordan / Egypt Only */}
-              <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">
-                  COUNTRY
-                </label>
-                <div className="h-10 p-1 rounded-xl bg-slate-100/90 border border-slate-200/80 grid grid-cols-2 gap-1">
-                  {SUPPORTED_COUNTRIES.map((item) => {
-                    const selected = activeCountry === item;
-                    return (
+              {/* Manual Free-Text Country + Optional Branch (Dashboard Only) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label
+                    htmlFor="rw-country-input"
+                    className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2"
+                  >
+                    COUNTRY
+                  </label>
+                  <div className="relative flex items-center">
+                    <MapPin className="w-3.5 h-3.5 text-slate-400 absolute left-3 pointer-events-none" />
+                    <input
+                      id="rw-country-input"
+                      list="rw-card-countries"
+                      type="text"
+                      value={country}
+                      onChange={(e) => setCountry(e.target.value)}
+                      placeholder="e.g. Jordan, Egypt, UAE..."
+                      className={`w-full h-10 pl-9 rounded-xl bg-slate-50/80 focus:bg-white border border-slate-200/90 focus:border-[#0A192F] focus:ring-2 focus:ring-[#0A192F]/10 text-xs font-semibold text-[#0F172A] placeholder:text-slate-400 focus:outline-none transition-all ${
+                        country ? "pr-8" : "pr-3"
+                      }`}
+                    />
+                    {country && (
                       <button
-                        key={item}
                         type="button"
-                        onClick={() => {
-                          setCountry(item);
-                          setCountryDirty(true);
-                        }}
-                        className={`flex items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                          selected
-                            ? "bg-[#0A192F] text-white shadow-xs"
-                            : "text-slate-600 hover:text-[#0F172A]"
-                        }`}
+                        onClick={() => setCountry("")}
+                        className="absolute right-2.5 p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                        aria-label="Clear country"
                       >
-                        {selected && <MapPin className="w-3.5 h-3.5" />}
-                        <span>{item}</span>
+                        <X className="w-3.5 h-3.5" />
                       </button>
-                    );
-                  })}
+                    )}
+                  </div>
+                  <datalist id="rw-card-countries">
+                    {existingCountries.map((c) => (
+                      <option key={c} value={c} />
+                    ))}
+                  </datalist>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="rw-branch-input"
+                    className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2"
+                  >
+                    BRANCH (OPTIONAL)
+                  </label>
+                  <div className="relative flex items-center">
+                    <Building2 className="w-3.5 h-3.5 text-slate-400 absolute left-3 pointer-events-none" />
+                    <input
+                      id="rw-branch-input"
+                      list="rw-card-branches"
+                      type="text"
+                      value={branch}
+                      onChange={(e) => setBranch(e.target.value)}
+                      placeholder="Optional — e.g. Amman, New Cairo..."
+                      className={`w-full h-10 pl-9 rounded-xl bg-slate-50/80 focus:bg-white border border-slate-200/90 focus:border-[#0A192F] focus:ring-2 focus:ring-[#0A192F]/10 text-xs font-semibold text-[#0F172A] placeholder:text-slate-400 focus:outline-none transition-all ${
+                        branch ? "pr-8" : "pr-3"
+                      }`}
+                    />
+                    {branch && (
+                      <button
+                        type="button"
+                        onClick={() => setBranch("")}
+                        className="absolute right-2.5 p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                        aria-label="Clear branch"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  <datalist id="rw-card-branches">
+                    {existingBranches.map((b) => (
+                      <option key={b} value={b} />
+                    ))}
+                  </datalist>
                 </div>
               </div>
             </div>
@@ -600,15 +569,9 @@ export default function CardEditorModal({
                 <div className="divide-y divide-slate-100">
                   {visibleChannels.map((ch) => {
                     const isReview = ch.kind === "review";
-                    const channelUrl =
-                      ch.icon === "rre_review"
-                        ? currentCountryReviews.rreReview
-                        : ch.icon === "ri_review"
-                        ? currentCountryReviews.riReview
-                        : ch.url;
                     const def = BIO_CHANNEL_DEFS.find((d) => d.icon === ch.icon);
                     const displayHandle = extractDisplayHandle(
-                      channelUrl,
+                      ch.url,
                       def?.subtitle || ch.subtitle,
                       ch.platform
                     );
@@ -645,17 +608,10 @@ export default function CardEditorModal({
                               >
                                 {shortTitle}
                               </span>
-                              {isReview ? (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-[10px] font-bold text-[#0A192F]">
-                                  <MapPin className="w-2.5 h-2.5" />
-                                  {activeCountry}
+                              {!isReview && displayHandle && (
+                                <span className="text-[11px] font-mono text-slate-400 truncate">
+                                  {displayHandle}
                                 </span>
-                              ) : (
-                                displayHandle && (
-                                  <span className="text-[11px] font-mono text-slate-400 truncate">
-                                    {displayHandle}
-                                  </span>
-                                )
                               )}
                             </div>
                           </div>
@@ -695,14 +651,14 @@ export default function CardEditorModal({
                             <Link2 className="w-3.5 h-3.5 text-slate-400 absolute left-3 pointer-events-none" />
                             <input
                               type="text"
-                              value={channelUrl}
+                              value={ch.url}
                               onChange={(e) => updateChannelUrl(ch.icon, e.target.value)}
                               placeholder={isReview ? "https://g.page/r/..." : "https://..."}
                               className="w-full h-9 pl-9 pr-9 font-mono text-xs bg-slate-50/80 focus:bg-white border border-slate-200/90 focus:border-[#0A192F] focus:ring-2 focus:ring-[#0A192F]/10 rounded-xl text-[#0F172A] placeholder:text-slate-400 focus:outline-none transition-all"
                             />
-                            {channelUrl.trim() && (
+                            {ch.url.trim() && (
                               <a
-                                href={normalizeChannelUrl(channelUrl)}
+                                href={normalizeChannelUrl(ch.url)}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="absolute right-2 p-1 rounded-lg text-slate-400 hover:text-[#0A192F] hover:bg-slate-100 transition-colors"

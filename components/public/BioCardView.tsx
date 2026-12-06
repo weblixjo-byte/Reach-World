@@ -6,12 +6,10 @@ import {
   resolveBioChannels,
   extractDisplayHandle,
   BioPlatformType,
-  CountryReviewSettings,
 } from "@/lib/bio-defaults";
 import "./bio-page.css";
 
 interface BioCardViewProps {
-  countryReviews?: CountryReviewSettings;
   card: {
     _id: string;
     cardNumber?: number;
@@ -551,7 +549,7 @@ function ReachImmigrationSvg() {
   );
 }
 
-export default function BioCardView({ card, countryReviews }: BioCardViewProps) {
+export default function BioCardView({ card }: BioCardViewProps) {
   const [lang, setLang] = useState<Lang>("en");
   const [isIntro, setIsIntro] = useState(true);
   const [isReady, setIsReady] = useState(false);
@@ -572,10 +570,7 @@ export default function BioCardView({ card, countryReviews }: BioCardViewProps) 
   const cleanIntroTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const brandScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const channels = useMemo(
-    () => resolveBioChannels(card.links, card.country, countryReviews),
-    [card.links, card.country, countryReviews]
-  );
+  const channels = useMemo(() => resolveBioChannels(card.links), [card.links]);
 
   const rreReview = channels.find((c) => c.icon === "rre_review");
   const rreSocials = channels.filter(

@@ -24,30 +24,23 @@ import { useDashboardNav } from "@/app/dashboard/layout";
 import {
   getDashboardData,
   updateCard,
-  updateCountryReviewSettings,
   exportCardsToCSV,
   CardListItem,
   AnalyticsSummary,
   CardFormData,
 } from "@/actions/card-actions";
-import {
-  CountryReviewSettings,
-  DEFAULT_COUNTRY_REVIEWS,
-  SUPPORTED_COUNTRIES,
-} from "@/lib/bio-defaults";
 
 export default function DashboardPage() {
   const { currentView, setCurrentView, analyticsCardId, setAnalyticsCardId, openAnalytics } = useDashboardNav();
   const [allCards, setAllCards] = useState<CardListItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [countries, setCountries] = useState<string[]>([...SUPPORTED_COUNTRIES]);
-  const [countryReviews, setCountryReviews] = useState<CountryReviewSettings>(
-    DEFAULT_COUNTRY_REVIEWS
-  );
+  const [countries, setCountries] = useState<string[]>([]);
+  const [branches, setBranches] = useState<string[]>([]);
 
   // Search & Filter state
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCountry, setSelectedCountry] = useState("all");
+  const [selectedBranch, setSelectedBranch] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [modeFilter, setModeFilter] = useState("all"); // 'all' | 'profile' | 'redirect'
   const [viewMode, setViewMode] = useState<"table" | "rack">("table"); // Table vs Visual NFC Rack
@@ -78,13 +71,8 @@ export default function DashboardPage() {
     try {
       const res = await getDashboardData();
       setAllCards(res.cards);
-      const mergedCountries = Array.from(
-        new Set([...SUPPORTED_COUNTRIES, ...(res.countries || [])])
-      );
-      setCountries(mergedCountries);
-      if (res.countryReviews) {
-        setCountryReviews(res.countryReviews);
-      }
+      setCountries(res.countries || []);
+      setBranches(res.branches || []);
       setAnalytics(res.analytics);
     } catch (err) {
       console.error("Error loading dashboard data:", err);
@@ -102,6 +90,18 @@ export default function DashboardPage() {
     return () => window.removeEventListener("focus", handleFocus);
   }, []);
 
+  const availableBranches = useMemo(() => {
+    const branchSet = new Set<string>();
+    allCards.forEach((c) => {
+      if (selectedCountry === "all" || c.country === selectedCountry) {
+        if (c.branch && c.branch.trim()) {
+          branchSet.add(c.branch.trim());
+        }
+      }
+    });
+    return Array.from(branchSet).sort((a, b) => a.localeCompare(b));
+  }, [allCards, selectedCountry]);
+
   // INSTANT in-memory filtering (0 milliseconds response time on every click)
   const filteredCards = useMemo(() => {
     let result = allCards;
@@ -113,6 +113,7 @@ export default function DashboardPage() {
         if (cleanNum && String(c.cardNumber) === cleanNum) return true;
         if (cleanNum && c.slug.toLowerCase() === cleanNum) return true;
         if (c.country?.toLowerCase().includes(q)) return true;
+        if (c.branch?.toLowerCase().includes(q)) return true;
         if (c.redirectUrl?.toLowerCase().includes(q)) return true;
         return false;
       });
@@ -120,6 +121,10 @@ export default function DashboardPage() {
 
     if (selectedCountry !== "all") {
       result = result.filter((c) => c.country === selectedCountry);
+    }
+
+    if (selectedBranch !== "all") {
+      result = result.filter((c) => c.branch === selectedBranch);
     }
 
     if (statusFilter === "active") {
@@ -135,7 +140,7 @@ export default function DashboardPage() {
     }
 
     return result;
-  }, [allCards, searchQuery, selectedCountry, statusFilter, modeFilter]);
+  }, [allCards, searchQuery, selectedCountry, selectedBranch, statusFilter, modeFilter]);
 
   const handleEdit = (card: CardListItem) => {
     setEditingCard(card);
@@ -147,15 +152,6 @@ export default function DashboardPage() {
     const res = await updateCard(id, data);
     if (res.success) {
       await loadData();
-      return true;
-    }
-    return false;
-  };
-
-  const handleSaveCountryReviews = async (nextSettings: CountryReviewSettings) => {
-    const res = await updateCountryReviewSettings(nextSettings);
-    if (res.success && res.settings) {
-      setCountryReviews(res.settings);
       return true;
     }
     return false;
@@ -257,7 +253,7 @@ export default function DashboardPage() {
                 <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
                   type="text"
-                  placeholder="Search cards by slot, country, or link..."
+                  placeholder="Search cards by slot, country, branch, or link..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="w-full pl-9 pr-4 py-2 text-xs rounded-xl border border-slate-200 focus:border-slate-800 focus:bg-white focus:outline-none transition-all bg-slate-50 text-slate-900 placeholder:text-slate-400 font-medium"
@@ -313,10 +309,26 @@ export default function DashboardPage() {
               {countries.length > 0 && (
                 <ModernDropdown
                   value={selectedCountry}
-                  onChange={setSelectedCountry}
+                  onChange={(val) => {
+                    setSelectedCountry(val);
+                    setSelectedBranch("all");
+                  }}
                   options={[
                     { value: "all", label: "All Countries" },
                     ...countries.map((country) => ({ value: country, label: country })),
+                  ]}
+                  searchable
+                />
+              )}
+
+              {/* Modern Branch Dropdown */}
+              {availableBranches.length > 0 && (
+                <ModernDropdown
+                  value={selectedBranch}
+                  onChange={setSelectedBranch}
+                  options={[
+                    { value: "all", label: "All Branches" },
+                    ...availableBranches.map((branch) => ({ value: branch, label: branch })),
                   ]}
                   searchable
                 />
@@ -386,11 +398,18 @@ export default function DashboardPage() {
                         </div>
 
                         <div className="my-1 min-w-0">
-                          <h4 className="font-bold text-xs text-slate-900 truncate" title={card.country || "Unassigned"}>
-                            {card.country || "Unassigned"}
+                          <h4
+                            className="font-bold text-xs text-slate-900 truncate"
+                            title={card.country || card.branch || "Unassigned"}
+                          >
+                            {card.country || card.branch || "Unassigned"}
                           </h4>
                           <p className="text-[10px] text-slate-500 truncate">
-                            {isRedirect ? "Custom Link" : "Bio Profile"}
+                            {card.country && card.branch
+                              ? card.branch
+                              : isRedirect
+                              ? "Custom Link"
+                              : "Bio Profile"}
                           </p>
                         </div>
 
@@ -423,13 +442,13 @@ export default function DashboardPage() {
       <CardPreviewModal
         isOpen={!!previewCard}
         onClose={() => setPreviewCard(null)}
-        countryReviews={countryReviews}
         card={
           previewCard
             ? {
                 cardNumber: previewCard.cardNumber,
                 name: previewCard.name,
                 country: previewCard.country,
+                branch: previewCard.branch,
                 mode: previewCard.mode,
                 redirectUrl: previewCard.redirectUrl,
                 isActive: previewCard.isActive,
@@ -448,8 +467,8 @@ export default function DashboardPage() {
         initialData={editingCard}
         onSave={handleSaveCard}
         onLiveChange={() => {}}
-        countryReviews={countryReviews}
-        onSaveCountryReviews={handleSaveCountryReviews}
+        existingCountries={countries}
+        existingBranches={branches}
       />
     </div>
   );

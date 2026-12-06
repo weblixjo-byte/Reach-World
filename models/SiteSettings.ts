@@ -1,5 +1,4 @@
 import mongoose, { Schema, Document, Model } from "mongoose";
-import { DEFAULT_COUNTRY_REVIEWS } from "@/lib/bio-defaults";
 
 export interface ISiteSettings extends Document {
   key: string;
@@ -33,11 +32,11 @@ const SiteSettingsSchema = new Schema<ISiteSettings>(
     },
     Jordan: {
       type: CountryReviewLinksSchema,
-      default: () => ({ ...DEFAULT_COUNTRY_REVIEWS.Jordan }),
+      default: () => ({ rreReview: "", riReview: "" }),
     },
     Egypt: {
       type: CountryReviewLinksSchema,
-      default: () => ({ ...DEFAULT_COUNTRY_REVIEWS.Egypt }),
+      default: () => ({ rreReview: "", riReview: "" }),
     },
   },
   {

@@ -161,32 +161,6 @@ export const BIO_CHANNEL_DEFS: readonly BioChannelDef[] = [
 
 export const BIO_CHANNEL_KEYS = BIO_CHANNEL_DEFS.map((d) => d.icon);
 
-export const SUPPORTED_COUNTRIES = ["Jordan", "Egypt"] as const;
-export type SupportedCountry = (typeof SUPPORTED_COUNTRIES)[number];
-
-export const COMMON_COUNTRIES: string[] = ["Jordan", "Egypt"];
-
-export interface CountryReviewLinks {
-  rreReview: string;
-  riReview: string;
-}
-
-export interface CountryReviewSettings {
-  Jordan: CountryReviewLinks;
-  Egypt: CountryReviewLinks;
-}
-
-export const DEFAULT_COUNTRY_REVIEWS: CountryReviewSettings = {
-  Jordan: {
-    rreReview: "https://g.page/r/CVG1j9dlmMX3EAE/review",
-    riReview: "https://g.page/r/CXbxA9woktnQEAE/review",
-  },
-  Egypt: {
-    rreReview: "",
-    riReview: "",
-  },
-};
-
 export interface ResolvedBioChannel extends BioChannelDef {
   _id?: string;
   isActive: boolean;
@@ -209,13 +183,9 @@ export function createDefaultBioLinks(): ILink[] {
 
 /**
  * Resolves a card's saved links against canonical BIO_CHANNEL_DEFS,
- * applying unified country Google Maps review URLs and preserving _id, active status, and click counters.
+ * preserving each card's own custom URLs (including Google Maps review URLs), _id, active status, and click counters.
  */
-export function resolveBioChannels(
-  cardLinks?: any[],
-  country?: string,
-  countryReviews?: CountryReviewSettings
-): ResolvedBioChannel[] {
+export function resolveBioChannels(cardLinks?: any[]): ResolvedBioChannel[] {
   const linkMap = new Map<string, any>();
   if (Array.isArray(cardLinks)) {
     for (const l of cardLinks) {
@@ -225,36 +195,21 @@ export function resolveBioChannels(
     }
   }
 
-  const effectiveCountry: SupportedCountry =
-    country?.trim().toLowerCase() === "egypt" ? "Egypt" : "Jordan";
-  const reviews =
-    countryReviews?.[effectiveCountry] ?? DEFAULT_COUNTRY_REVIEWS[effectiveCountry];
-
   return BIO_CHANNEL_DEFS.map((def) => {
     const saved = linkMap.get(def.icon);
-    const unifiedUrl =
-      def.icon === "rre_review"
-        ? reviews.rreReview
-        : def.icon === "ri_review"
-        ? reviews.riReview
-        : saved && typeof saved.url === "string"
-        ? saved.url
-        : def.url;
-
     if (saved) {
       return {
         ...def,
         _id: saved._id ? String(saved._id) : undefined,
         title: saved.title || def.title,
         subtitle: saved.subtitle || def.subtitle,
-        url: unifiedUrl,
+        url: typeof saved.url === "string" ? saved.url : def.url,
         isActive: saved.isActive !== false,
         clicks: Number(saved.clicks) || 0,
       };
     }
     return {
       ...def,
-      url: unifiedUrl,
       isActive: true,
       clicks: 0,
     };
