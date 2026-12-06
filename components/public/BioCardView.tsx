@@ -10,6 +10,7 @@ import {
 import "./bio-page.css";
 
 interface BioCardViewProps {
+  isPreview?: boolean;
   card: {
     _id: string;
     cardNumber?: number;
@@ -549,16 +550,18 @@ function ReachImmigrationSvg() {
   );
 }
 
-export default function BioCardView({ card }: BioCardViewProps) {
+export default function BioCardView({ card, isPreview = false }: BioCardViewProps) {
   const [lang, setLang] = useState<Lang>("en");
-  const [isIntro, setIsIntro] = useState(true);
-  const [isReady, setIsReady] = useState(false);
-  const [isLocked, setIsLocked] = useState(true);
+  const [isIntro, setIsIntro] = useState(!isPreview);
+  const [isReady, setIsReady] = useState(Boolean(isPreview));
+  const [isLocked, setIsLocked] = useState(!isPreview);
   const [openBrands, setOpenBrands] = useState<Record<BrandKey, boolean>>({
     rre: false,
     ri: false,
   });
-  const [revealed, setRevealed] = useState<Record<string, boolean>>({});
+  const [revealed, setRevealed] = useState<Record<string, boolean>>((): Record<string, boolean> =>
+    isPreview ? { "sec-head": true, rre: true, ri: true, foot: true } : {}
+  );
 
   const rootRef = useRef<HTMLDivElement>(null);
   const followRefs = useRef<Record<BrandKey, HTMLDivElement | null>>({
@@ -592,6 +595,7 @@ export default function BioCardView({ card }: BioCardViewProps) {
 
   const trackClick = useCallback(
     (icon: string, linkId?: string) => {
+      if (isPreview) return;
       try {
         const payload = JSON.stringify({
           cardId: card._id,
@@ -612,7 +616,7 @@ export default function BioCardView({ card }: BioCardViewProps) {
         }).catch(() => {});
       } catch {}
     },
-    [card._id, card.slug]
+    [card._id, card.slug, isPreview]
   );
 
   const triggerReady = useCallback(() => {
@@ -667,6 +671,11 @@ export default function BioCardView({ card }: BioCardViewProps) {
       }
     } catch {}
 
+    if (isPreview) {
+      readyFiredRef.current = true;
+      return;
+    }
+
     document.body.style.overflow = "hidden";
 
     const reduce =
@@ -685,7 +694,7 @@ export default function BioCardView({ card }: BioCardViewProps) {
       if (cleanIntroTimerRef.current) clearTimeout(cleanIntroTimerRef.current);
       if (brandScrollTimerRef.current) clearTimeout(brandScrollTimerRef.current);
     };
-  }, [triggerReady]);
+  }, [triggerReady, isPreview]);
 
   useEffect(() => {
     if (!isReady || !rootRef.current) return;

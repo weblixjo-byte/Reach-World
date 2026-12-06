@@ -15,6 +15,9 @@ interface PageProps {
   params: Promise<{
     slug: string;
   }>;
+  searchParams?: Promise<{
+    preview?: string;
+  }>;
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
@@ -66,22 +69,26 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   };
 }
 
-export default async function PublicCardPage({ params }: PageProps) {
-  const resolvedParams = await params;
+export default async function PublicCardPage({ params, searchParams }: PageProps) {
+  const [resolvedParams, resolvedSearchParams] = await Promise.all([
+    params,
+    searchParams ?? Promise.resolve(undefined),
+  ]);
+  const isPreview = resolvedSearchParams?.preview === "1";
   const card = await getCardBySlug(resolvedParams.slug);
 
   if (!card) {
     notFound();
   }
 
-  // 1. Record the NFC tap in analytics ONLY if card is active and not a browser prefetch
+  // 1. Record the NFC tap in analytics ONLY if card is active, not a browser prefetch, and not a dashboard preview
   const headersList = await headers();
   const userAgent = headersList.get("user-agent") || "";
   const purpose = (headersList.get("purpose") || headersList.get("sec-purpose") || "").toLowerCase();
   const isPrefetch =
     purpose.includes("prefetch") || headersList.has("next-router-prefetch");
 
-  if (card.isActive && !isPrefetch) {
+  if (card.isActive && !isPrefetch && !isPreview) {
     await recordCardTap(card._id, userAgent);
   }
 
@@ -165,5 +172,5 @@ export default async function PublicCardPage({ params }: PageProps) {
   }
 
   // 4. Otherwise, display the full Reach World Digital Bio Card Profile
-  return <BioCardView card={card as any} />;
+  return <BioCardView card={card as any} isPreview={isPreview} />;
 }
